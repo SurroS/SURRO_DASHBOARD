@@ -1,63 +1,83 @@
 "use client";
 
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Users, TrendingUp, Target, Send, Mail, Phone } from "lucide-react";
-
-const marketingStats = {
-  totalCampaigns: 12,
-  activeCampaigns: 5,
-  messagesSent: 1250,
-  responseRate: 15.2,
-  leadsGenerated: 45,
-  conversionRate: 8.5,
-};
-
-const recentCampaigns = [
-  {
-    id: "#CAMP001",
-    name: "Q1 Surrogate Recruitment",
-    type: "Email",
-    status: "Active",
-    sent: 500,
-    responses: 75,
-    created: "2024-01-10",
-  },
-  {
-    id: "#CAMP002",
-    name: "Parent Onboarding Series",
-    type: "SMS",
-    status: "Completed",
-    sent: 300,
-    responses: 45,
-    created: "2024-01-05",
-  },
-  {
-    id: "#CAMP003",
-    name: "Clinic Partnership Outreach",
-    type: "Email",
-    status: "Draft",
-    sent: 0,
-    responses: 0,
-    created: "2024-01-15",
-  },
-];
+import {
+  Users,
+  TrendingUp,
+  Target,
+  Send,
+  Mail,
+  Phone,
+  Loader2,
+  AlertCircle,
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useRouter } from "next/navigation";
+import { useCampaignStats, useRecentCampaigns } from "@/hooks/useAnalytics";
+import type { Campaign } from "@/lib/api/campaigns";
 
 const getStatusBadgeClass = (status: string) => {
-  switch (status.toLowerCase()) {
-    case "active":
+  switch (status.toUpperCase()) {
+    case "RUNNING":
+    case "ACTIVE":
       return "bg-green-100 text-green-800 border-green-200";
-    case "completed":
+    case "COMPLETED":
       return "bg-blue-100 text-blue-800 border-blue-200";
-    case "draft":
+    case "DRAFT":
+    case "PAUSED":
       return "bg-gray-100 text-gray-800 border-gray-200";
+    case "SCHEDULED":
+      return "bg-orange-100 text-orange-800 border-orange-200";
     default:
       return "bg-gray-100 text-gray-800 border-gray-200";
   }
 };
 
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
 export default function MarketingDashboard() {
+  const router = useRouter();
+  const { stats, loading, error } = useCampaignStats();
+  const {
+    campaigns,
+    loading: campaignsLoading,
+    error: campaignsError,
+  } = useRecentCampaigns(5);
+  const { total: runningTotal } = useRecentCampaigns(1, "RUNNING");
+  const [selected, setSelected] = useState<Campaign | null>(null);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <span className="ml-2 text-muted-foreground">Loading dashboard...</span>
+      </div>
+    );
+  }
+
+  if (error || !stats) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <AlertCircle className="h-6 w-6 text-red-500" />
+        <span className="ml-2 text-red-500">
+          {error ?? "Failed to load dashboard"}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -77,10 +97,10 @@ export default function MarketingDashboard() {
             <Target className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {marketingStats.totalCampaigns}
-            </div>
-            <p className="text-xs text-muted-foreground">+2 new this month</p>
+            <div className="text-2xl font-bold">{stats.total}</div>
+            <p className="text-xs text-muted-foreground">
+              {runningTotal} currently running
+            </p>
           </CardContent>
         </Card>
 
@@ -91,11 +111,9 @@ export default function MarketingDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {marketingStats.messagesSent.toLocaleString()}
+              {stats.messagesSent.toLocaleString()}
             </div>
-            <p className="text-xs text-muted-foreground">
-              +15% from last month
-            </p>
+            <p className="text-xs text-muted-foreground">Across all campaigns</p>
           </CardContent>
         </Card>
 
@@ -105,12 +123,8 @@ export default function MarketingDashboard() {
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {marketingStats.responseRate}%
-            </div>
-            <p className="text-xs text-muted-foreground">
-              +2.1% from last month
-            </p>
+            <div className="text-2xl font-bold">{stats.responseRate}%</div>
+            <p className="text-xs text-muted-foreground">Average response</p>
           </CardContent>
         </Card>
 
@@ -122,10 +136,8 @@ export default function MarketingDashboard() {
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {marketingStats.leadsGenerated}
-            </div>
-            <p className="text-xs text-muted-foreground">+8 this week</p>
+            <div className="text-2xl font-bold">{stats.leadsGenerated}</div>
+            <p className="text-xs text-muted-foreground">Across all campaigns</p>
           </CardContent>
         </Card>
       </div>
@@ -145,7 +157,9 @@ export default function MarketingDashboard() {
                   <p className="text-sm text-gray-600">Send targeted emails</p>
                 </div>
               </div>
-              <Button size="sm">Create</Button>
+              <Button size="sm" onClick={() => router.push("/notifications")}>
+                Create
+              </Button>
             </div>
 
             <div className="flex items-center justify-between">
@@ -156,7 +170,11 @@ export default function MarketingDashboard() {
                   <p className="text-sm text-gray-600">Reach users via SMS</p>
                 </div>
               </div>
-              <Button size="sm" variant="outline">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => router.push("/notifications")}
+              >
                 Create
               </Button>
             </div>
@@ -170,20 +188,18 @@ export default function MarketingDashboard() {
           <CardContent>
             <div className="space-y-4">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium">Conversion Rate</span>
-                <span className="text-lg font-bold">
-                  {marketingStats.conversionRate}%
-                </span>
+                <span className="text-sm font-medium">Response Rate</span>
+                <span className="text-lg font-bold">{stats.responseRate}%</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium">Active Campaigns</span>
-                <span className="text-lg font-bold">
-                  {marketingStats.activeCampaigns}
-                </span>
+                <span className="text-sm font-medium">Running Campaigns</span>
+                <span className="text-lg font-bold">{runningTotal}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium">Total Reach</span>
-                <span className="text-lg font-bold">2,500+</span>
+                <span className="text-sm font-medium">Messages Sent</span>
+                <span className="text-lg font-bold">
+                  {stats.messagesSent.toLocaleString()}
+                </span>
               </div>
             </div>
           </CardContent>
@@ -196,44 +212,105 @@ export default function MarketingDashboard() {
           <CardTitle>Recent Campaigns</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="space-y-4">
-            {recentCampaigns.map((campaign, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-3 border rounded-lg"
-              >
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-medium text-sm">{campaign.id}</span>
-                    <Badge
-                      variant="secondary"
-                      className={getStatusBadgeClass(campaign.status)}
-                    >
-                      {campaign.status}
-                    </Badge>
-                    <Badge variant="outline" className="text-xs">
-                      {campaign.type}
-                    </Badge>
+          {campaignsLoading ? (
+            <div className="flex items-center justify-center p-8">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              <span className="ml-2 text-muted-foreground text-sm">
+                Loading campaigns...
+              </span>
+            </div>
+          ) : campaignsError ? (
+            <div className="flex items-center justify-center p-8">
+              <AlertCircle className="h-5 w-5 text-red-500" />
+              <span className="ml-2 text-red-500 text-sm">{campaignsError}</span>
+            </div>
+          ) : campaigns.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground p-8">
+              No campaigns yet
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {campaigns.map((campaign) => (
+                <div
+                  key={campaign.id}
+                  className="flex items-center justify-between p-3 border rounded-lg"
+                >
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Badge
+                        variant="secondary"
+                        className={getStatusBadgeClass(campaign.status)}
+                      >
+                        {campaign.status}
+                      </Badge>
+                      <Badge variant="outline" className="text-xs">
+                        {campaign.type}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-gray-600">{campaign.name}</p>
+                    <p className="text-xs text-gray-500">
+                      Sent: {campaign.messagesSent} • Responses:{" "}
+                      {Math.round(
+                        (campaign.messagesSent * campaign.responseRate) / 100
+                      )}{" "}
+                      • {formatTimestamp(campaign.createdAt)}
+                    </p>
                   </div>
-                  <p className="text-sm text-gray-600">{campaign.name}</p>
-                  <p className="text-xs text-gray-500">
-                    Sent: {campaign.sent} • Responses: {campaign.responses} •{" "}
-                    {campaign.created}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="ghost">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelected(campaign)}
+                  >
                     View
                   </Button>
-                  <Button size="sm" variant="ghost">
-                    Edit
-                  </Button>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
+
+      <Dialog open={selected !== null} onOpenChange={() => setSelected(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{selected?.name}</DialogTitle>
+          </DialogHeader>
+          {selected && (
+            <div className="space-y-3 text-sm">
+              <div className="flex gap-2">
+                <Badge
+                  variant="secondary"
+                  className={getStatusBadgeClass(selected.status)}
+                >
+                  {selected.status}
+                </Badge>
+                <Badge variant="outline">{selected.type}</Badge>
+              </div>
+              <p className="text-gray-600">{selected.content}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-muted-foreground text-xs">Target role</p>
+                  <p className="font-medium">{selected.targetRole ?? "—"}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-xs">Messages sent</p>
+                  <p className="font-medium">
+                    {selected.messagesSent.toLocaleString()}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-xs">Response rate</p>
+                  <p className="font-medium">{selected.responseRate}%</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-xs">Leads</p>
+                  <p className="font-medium">{selected.leadsGenerated}</p>
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

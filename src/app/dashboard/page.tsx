@@ -23,37 +23,37 @@ export default function DashboardPage() {
     switch (user.role) {
       case "support_admin":
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <SupportDashboard />
           </MainLayout>
         );
       case "finance_admin":
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <FinanceDashboard />
           </MainLayout>
         );
       case "security_admin":
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <OperationsDashboard />
           </MainLayout>
         );
       case "marketing_admin":
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <MarketingDashboard />
           </MainLayout>
         );
       case "general_admin":
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <GeneralAdminDashboard />
           </MainLayout>
         );
       case "super_admin":
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <SuperAdminDashboard />
           </MainLayout>
         );
@@ -67,7 +67,7 @@ export default function DashboardPage() {
       default:
         // Fallback for existing roles
         return (
-          <MainLayout>
+          <MainLayout hideSidebar>
             <HRMSDashboard />
           </MainLayout>
         );

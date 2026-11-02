@@ -68,13 +68,11 @@ export const auditService = {
   getAuditStats: () =>
     apiClient.get<AuditLogStats>("/admin/audit-logs/stats").then((r) => r.data),
 
+  // The server derives the actor (adminId/adminEmail/ip/userAgent) from the
+  // authenticated request; sending them here is rejected by the whitelist.
   createAuditLog: (data: {
     action: string;
     userId: string;
-    adminId: string;
-    adminEmail?: string;
     details?: Record<string, unknown>;
-    ipAddress?: string;
-    userAgent?: string;
   }) => apiClient.post<AuditLog>("/admin/audit-logs", data).then((r) => r.data),
 };

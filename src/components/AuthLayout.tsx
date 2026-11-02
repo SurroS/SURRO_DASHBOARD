@@ -1,6 +1,7 @@
 "use client";
 
 import { ReactNode } from "react";
+import Image from "next/image";
 // import { Shield } from "lucide-react";
 
 interface AuthLayoutProps {
@@ -11,6 +12,13 @@ interface AuthLayoutProps {
   bottomLinkText?: string;
   children: ReactNode;
 }
+
+const AUTH_SIDE_IMAGES = [
+  { src: "/images/dash-image-1.png", alt: "Admin managing transactions on a laptop" },
+  { src: "/images/dash-image-2.png", alt: "Manage users illustration" },
+  { src: "/images/dash-image-3.png", alt: "View matches illustration" },
+  { src: "/images/dash-image-4.png", alt: "Admin managing users on a laptop" },
+];
 
 export default function AuthLayout({
   title,
@@ -24,7 +32,23 @@ export default function AuthLayout({
     <div className="min-h-screen flex items-center justify-center px-4 py-8 lg:py-12">
       <div className="grid w-full max-w-[1500px] grid-cols-1 gap-1 lg:grid-cols-12">
         <div className="hidden lg:flex items-center justify-center col-span-7">
-          <div className="w-[92%] min-h-[80vh] rounded-3xl border border-muted-foreground/10 bg-[radial-gradient(circle,_rgba(0,0,0,0.06)_1px,_transparent_1px)] bg-[size:16px_16px] bg-muted/30" />
+          <div className="grid w-[92%] min-h-[80vh] grid-cols-2 content-center gap-4 rounded-3xl border border-muted-foreground/10 bg-muted/30 p-6">
+            {AUTH_SIDE_IMAGES.map((image) => (
+              <div
+                key={image.src}
+                className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-background"
+              >
+                <Image
+                  src={image.src}
+                  alt={image.alt}
+                  fill
+                  sizes="(max-width: 1500px) 35vw, 500px"
+                  className="object-cover"
+                  priority={image.src.endsWith("dash-image-1.png")}
+                />
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center justify-center lg:justify-start lg:col-span-5">

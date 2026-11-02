@@ -2,28 +2,27 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/lib/auth";
+import { useAuth, getAuthErrorMessage } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 import AuthLayout from "@/components/AuthLayout";
+import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const { login } = useAuth();
+  const { adminLogin } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
-    setError("");
 
     try {
       if (!email || !password) {
@@ -36,23 +35,23 @@ export default function LoginPage() {
         return;
       }
 
-      const success = await login(email, password);
+      const success = await adminLogin(email, password, rememberMe);
       if (success) {
         toast({ title: "Login Successful", description: "Welcome back!" });
         router.push("/dashboard");
       } else {
-        setError("Invalid email or password");
+        const msg = "Invalid email or password";
         toast({
           title: "Login Failed",
-          description: "Invalid email or password",
+          description: msg,
           variant: "destructive",
         });
       }
-    } catch (_err) {
-      setError("An error occurred during login");
+    } catch (err) {
+      const msg = getAuthErrorMessage(err, "Invalid email or password");
       toast({
         title: "Login Failed",
-        description: "An unexpected error occurred",
+        description: msg,
         variant: "destructive",
       });
     } finally {
@@ -119,30 +118,28 @@ export default function LoginPage() {
           </a>
         </div>
 
-        {error && (
-          <div className="text-red-600 text-sm text-center">{error}</div>
-        )}
-
         <Button
           type="submit"
           className="w-full h-12 bg-[#1a365d] hover:bg-[#1a365d]/90 text-white"
           disabled={isLoading}
         >
-          {isLoading ? "Signing in..." : "Login"}
+          {isLoading ? (
+            <span className="flex items-center justify-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Signing in...
+            </span>
+          ) : (
+            "Login"
+          )}
         </Button>
       </form>
 
       <div className="text-center">
         <p className="text-sm text-muted-foreground">
-          Don&apos;t have an account?{" "}
-          <a
-            href="/signup"
-            className="text-primary hover:underline font-medium"
-          >
-            Sign Up
-          </a>
+          Admins can register employees from the dashboard.
         </p>
       </div>
+
     </AuthLayout>
   );
 }

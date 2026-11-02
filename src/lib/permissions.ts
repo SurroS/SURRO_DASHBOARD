@@ -98,12 +98,13 @@ const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
  * Check if a user role has a specific permission
  */
 export function hasPermission(
-  userRole: AdminRole | null,
+  userRole: AdminRole | null | undefined,
   permission: Permission
 ): boolean {
   if (!userRole) return false;
 
   const rolePermissions = ROLE_PERMISSIONS[userRole];
+  if (!rolePermissions) return false;
 
   // Super admin has all permissions
   if (rolePermissions.includes("*")) return true;
@@ -116,17 +117,31 @@ export function hasPermission(
  * Get all permissions for a role
  */
 export function getRolePermissions(role: AdminRole): Permission[] {
-  return ROLE_PERMISSIONS[role];
+  return ROLE_PERMISSIONS[role] ?? [];
 }
 
 /**
  * Check if user can perform action on another user type
  */
 export function canPerformAction(
-  adminRole: AdminRole | null,
+  adminRole: AdminRole | null | undefined,
   action: Permission
 ): boolean {
   return hasPermission(adminRole, action);
+}
+
+const VALID_ADMIN_ROLES: ReadonlySet<string> = new Set(
+  Object.keys(ROLE_PERMISSIONS)
+);
+
+/**
+ * Narrow an unknown value to a valid AdminRole.
+ * Returns null for unknown / non-admin values instead of granting a default.
+ */
+export function toValidAdminRole(value: unknown): AdminRole | null {
+  if (typeof value !== "string") return null;
+  if (VALID_ADMIN_ROLES.has(value)) return value as AdminRole;
+  return null;
 }
 
 /**

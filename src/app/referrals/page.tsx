@@ -1,21 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Filter,
-  Plus,
-  MousePointer,
-  Users,
-  Megaphone,
-  Banknote,
-  ChevronDown,
-  X,
-  CheckCircle,
-} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Plus, Loader2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -25,429 +15,315 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import MetricCard from "@/components/MetricCard/MetricCard";
-import StatusBadge from "@/components/StatusBadge/StatusBadge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/components/ui/use-toast";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import MainLayout from "@/layouts/MainLayout";
+import { referralService } from "@/lib/api";
+import type {
+  Referral,
+  ReferralCampaign,
+  ReferralStats,
+  ReferralStatus,
+} from "@/lib/api";
+import { subscribeRealtime } from "@/lib/realtime";
 
-const referralData = [
-  {
-    id: "#6548",
-    name: "Benedict Isa",
-    email: "email@gmail.com",
-    dateJoined: "23-Apr-2023",
-    status: "success",
-    firstName: "Benedict",
-    lastName: "Isa",
-    fullId: "#2439",
-    fullEmail: "benedictisa@gmail.com",
-    verified: true,
-  },
-  {
-    id: "#6548",
-    name: "Benedict Isa",
-    email: "email@gmail.com",
-    dateJoined: "23-Apr-2023",
-    status: "pending",
-    firstName: "Benedict",
-    lastName: "Isa",
-    fullId: "#2440",
-    fullEmail: "benedictisa@gmail.com",
-    verified: false,
-  },
-  {
-    id: "#6548",
-    name: "Benedict Isa",
-    email: "email@gmail.com",
-    dateJoined: "23-Apr-2023",
-    status: "success",
-    firstName: "Benedict",
-    lastName: "Isa",
-    fullId: "#2441",
-    fullEmail: "benedictisa@gmail.com",
-    verified: true,
-  },
-  {
-    id: "#6548",
-    name: "Benedict Isa",
-    email: "email@gmail.com",
-    dateJoined: "23-Apr-2023",
-    status: "pending",
-    firstName: "Benedict",
-    lastName: "Isa",
-    fullId: "#2442",
-    fullEmail: "benedictisa@gmail.com",
-    verified: false,
-  },
-];
+const STATUS_STYLE: Record<ReferralStatus, string> = {
+  PENDING: "bg-amber-100 text-amber-800",
+  QUALIFIED: "bg-blue-100 text-blue-800",
+  REWARDED: "bg-green-100 text-green-800",
+  INVALID: "bg-red-100 text-red-800",
+};
 
-const visitTrendData = [
-  { month: "Jan", value: 20 },
-  { month: "Feb", value: 35 },
-  { month: "Mar", value: 45 },
-  { month: "Apr", value: 60 },
-  { month: "May", value: 40 },
-  { month: "Jun", value: 70 },
-  { month: "Jul", value: 85 },
-  { month: "Aug", value: 65 },
-  { month: "Sep", value: 75 },
-  { month: "Oct", value: 80 },
-  { month: "Nov", value: 90 },
-  { month: "Dec", value: 95 },
-];
+function Metric({ label, value }: { label: string; value: string | number }) {
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="text-2xl font-semibold">{value}</p>
+      </CardContent>
+    </Card>
+  );
+}
 
 function ReferralsContent() {
   const router = useRouter();
-  const [selectedUser, setSelectedUser] = useState<{
-    id: string;
-    name: string;
-    email: string;
-    dateJoined: string;
-    status: string;
-    firstName: string;
-    lastName: string;
-    fullId: string;
-    fullEmail: string;
-    verified: boolean;
-  } | null>(null);
-  const [_searchQuery, _setSearchQuery] = useState("");
-  const [_sortBy, _setSortBy] = useState("date");
-  const [entriesPerPage, setEntriesPerPage] = useState("10");
+  const { toast } = useToast();
+  const [stats, setStats] = useState<ReferralStats | null>(null);
+  const [referrals, setReferrals] = useState<Referral[]>([]);
+  const [campaigns, setCampaigns] = useState<ReferralCampaign[]>([]);
+  const [status, setStatus] = useState<ReferralStatus | "ALL">("ALL");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
 
-  const metrics = [
-    {
-      title: "Total Number Of Clicks",
-      value: "8,032",
-      icon: MousePointer,
-      subtitle: "6.92%",
-    },
-    {
-      title: "Total Number of Referrals",
-      value: "8,032",
-      icon: Users,
-      subtitle: "24.72%",
-    },
-    {
-      title: "Total Campaigns Created",
-      value: "41",
-      icon: Megaphone,
-    },
-    {
-      title: "Payouts",
-      value: "₦231,920.00",
-      icon: Banknote,
-      subtitle: "6.12%",
-    },
-  ];
+  const load = useCallback(async () => {
+    try {
+      const [s, r, c] = await Promise.all([
+        referralService.stats(),
+        referralService.list({
+          page,
+          limit: 15,
+          status: status === "ALL" ? undefined : status,
+        }),
+        referralService.campaigns({ limit: 50 }),
+      ]);
+      setStats(s);
+      setReferrals(r.data);
+      setTotalPages(r.totalPages || 1);
+      setCampaigns(c.data);
+    } catch {
+      toast({
+        title: "Error",
+        description: "Failed to load referrals",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [page, status, toast]);
 
-  const getStatusVariant = (status: string) => {
-    switch (status) {
-      case "success":
-        return "success";
-      case "pending":
-        return "pending";
-      case "failed":
-        return "expired";
-      default:
-        return "pending";
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => subscribeRealtime(["referral_update"], load), [load]);
+
+  const setReferralStatus = async (id: string, next: ReferralStatus) => {
+    try {
+      await referralService.update(id, { status: next });
+      toast({ title: `Marked ${next.toLowerCase()}` });
+      load();
+    } catch {
+      toast({
+        title: "Error",
+        description: "Update failed",
+        variant: "destructive",
+      });
     }
   };
 
+  const toggleCampaign = async (c: ReferralCampaign) => {
+    try {
+      await referralService.setCampaignActive(c.id, !c.isActive);
+      load();
+    } catch {
+      toast({
+        title: "Error",
+        description: "Update failed",
+        variant: "destructive",
+      });
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-20">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Referrals Management</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                className="bg-background border-border z-50"
-              >
-                <Filter className="h-4 w-4 mr-2" />
-                Filters
-                <ChevronDown className="h-4 w-4 ml-2" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              className="bg-background border-border shadow-lg z-50"
-              align="end"
-            >
-              <DropdownMenuItem>All Status</DropdownMenuItem>
-              <DropdownMenuItem>Success</DropdownMenuItem>
-              <DropdownMenuItem>Pending</DropdownMenuItem>
-              <DropdownMenuItem>Failed</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
-            onClick={() => router.push("/referrals/create-campaign")}
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Create a Campaign
-          </Button>
-        </div>
-      </div>
-
-      {/* Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {metrics.map((metric, index) => (
-          <MetricCard key={index} {...metric} />
-        ))}
-      </div>
-
-      <div className="flex items-center justify-end">
-        <Button variant="ghost" className="text-primary hover:text-primary">
-          See all →
+        <h1 className="text-2xl font-bold">Referrals</h1>
+        <Button onClick={() => router.push("/referrals/create-campaign")}>
+          <Plus className="mr-2 h-4 w-4" /> New campaign
         </Button>
       </div>
 
-      {/* Visit Trend Chart */}
-      <Card className="p-6">
-        <div className="flex items-center justify-between mb-6">
-          <h3 className="text-lg font-semibold">Visit trend</h3>
-          <Select defaultValue="this-year">
-            <SelectTrigger className="w-32 bg-background border-border">
+      {stats && (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+          <Metric label="Total referrals" value={stats.total} />
+          <Metric label="Pending" value={stats.pending} />
+          <Metric label="Qualified" value={stats.qualified} />
+          <Metric label="Rewarded" value={stats.rewarded} />
+          <Metric
+            label="Rewards paid"
+            value={`${stats.rewardCurrency} ${stats.totalRewardsPaid.toLocaleString()}`}
+          />
+        </div>
+      )}
+
+      <Tabs defaultValue="referrals">
+        <TabsList>
+          <TabsTrigger value="referrals">Referrals</TabsTrigger>
+          <TabsTrigger value="top">Top referrers</TabsTrigger>
+          <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="referrals" className="space-y-3">
+          <Select
+            value={status}
+            onValueChange={(v) => {
+              setPage(1);
+              setStatus(v as ReferralStatus | "ALL");
+            }}
+          >
+            <SelectTrigger className="w-44">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-background border-border shadow-lg z-50">
-              <SelectItem value="this-year">This year</SelectItem>
-              <SelectItem value="last-year">Last year</SelectItem>
-              <SelectItem value="this-month">This month</SelectItem>
+            <SelectContent>
+              {["ALL", "PENDING", "QUALIFIED", "REWARDED", "INVALID"].map(
+                (s) => (
+                  <SelectItem key={s} value={s}>
+                    {s === "ALL" ? "All statuses" : s}
+                  </SelectItem>
+                ),
+              )}
             </SelectContent>
           </Select>
-        </div>
-
-        {/* Simple chart visualization */}
-        <div className="h-64 flex items-end justify-between gap-2">
-          {visitTrendData.map((data, index) => (
-            <div key={index} className="flex flex-col items-center flex-1">
-              <div
-                className="w-full bg-primary/20 rounded-t-sm relative"
-                style={{ height: `${(data.value / 100) * 200}px` }}
-              >
-                <div
-                  className="absolute bottom-0 w-full bg-primary rounded-t-sm"
-                  style={{ height: `${(data.value / 100) * 180}px` }}
-                />
-              </div>
-              <span className="text-xs text-muted-foreground mt-2">
-                {data.month}
-              </span>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {/* Referral List */}
-      <Card>
-        <CardContent className="p-0">
-          <div className="p-6 border-b">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold">Referral List</h3>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="bg-background border-border z-50"
-                  >
-                    <Filter className="h-4 w-4 mr-2" />
-                    Sort By
-                    <ChevronDown className="h-4 w-4 ml-2" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  className="bg-background border-border shadow-lg z-50"
-                  align="end"
-                >
-                  <DropdownMenuItem onClick={() => _setSortBy("date")}>
-                    Date Joined
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => _setSortBy("name")}>
-                    Name
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => _setSortBy("status")}>
-                    Status
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-12">
-                  <Checkbox />
-                </TableHead>
-                <TableHead>ID</TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Date Joined</TableHead>
+                <TableHead>Referrer</TableHead>
+                <TableHead>Referred user</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Event</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {referralData.map((referral, index) => (
-                <TableRow key={index}>
-                  <TableCell>
-                    <Checkbox />
+              {referrals.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-muted-foreground">
+                    No referrals
                   </TableCell>
-                  <TableCell className="font-medium">{referral.id}</TableCell>
+                </TableRow>
+              )}
+              {referrals.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell>{r.referrer.name || r.referrer.email}</TableCell>
                   <TableCell>
-                    <button
-                      className="text-primary hover:underline cursor-pointer"
-                      onClick={() => setSelectedUser(referral)}
-                    >
-                      {referral.name}
-                    </button>
+                    {r.referredUser.name || r.referredUser.email}
                   </TableCell>
                   <TableCell>
-                    <span className="text-primary hover:underline cursor-pointer">
-                      {referral.email}
-                    </span>
+                    <Badge className={STATUS_STYLE[r.status]}>{r.status}</Badge>
                   </TableCell>
-                  <TableCell>{referral.dateJoined}</TableCell>
+                  <TableCell>{r.qualifyingEvent || "—"}</TableCell>
                   <TableCell>
-                    <StatusBadge
-                      status={
-                        getStatusVariant(referral.status) as
-                          | "pending"
-                          | "active"
-                          | "expired"
-                          | "suspended"
-                          | "success"
-                      }
-                    >
-                      {referral.status === "success" ? "Success" : "Failed"}
-                    </StatusBadge>
+                    {new Date(r.createdAt).toLocaleDateString()}
+                  </TableCell>
+                  <TableCell className="space-x-2 text-right">
+                    {r.status === "PENDING" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setReferralStatus(r.id, "QUALIFIED")}
+                      >
+                        Mark qualified
+                      </Button>
+                    )}
+                    {r.status !== "REWARDED" && r.status !== "INVALID" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setReferralStatus(r.id, "INVALID")}
+                      >
+                        Invalidate
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-
-          {/* Pagination */}
-          <div className="p-6 border-t">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">Showing</span>
-                <Select
-                  value={entriesPerPage}
-                  onValueChange={setEntriesPerPage}
-                >
-                  <SelectTrigger className="w-16 h-8 bg-background border-border">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-background border-border shadow-lg z-50">
-                    <SelectItem value="10">10</SelectItem>
-                    <SelectItem value="25">25</SelectItem>
-                    <SelectItem value="50">50</SelectItem>
-                  </SelectContent>
-                </Select>
-                <span className="text-sm text-muted-foreground">of 50</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm">
-                  Previous
-                </Button>
-                <div className="flex gap-1">
-                  <Button variant="default" size="sm">
-                    1
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    2
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    3
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    4
-                  </Button>
-                  <Button variant="outline" size="sm">
-                    5
-                  </Button>
-                </div>
-                <Button variant="outline" size="sm">
-                  Next
-                </Button>
-              </div>
-            </div>
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </Button>
+            <span className="text-sm">
+              {page} / {totalPages}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page >= totalPages}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </Button>
           </div>
-        </CardContent>
-      </Card>
+        </TabsContent>
 
-      {/* User Information Modal */}
-      <Dialog open={!!selectedUser} onOpenChange={() => setSelectedUser(null)}>
-        <DialogContent className="max-w-md bg-background border-border">
-          <DialogHeader>
-            <div className="flex items-center justify-between">
-              <DialogTitle>User information</DialogTitle>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setSelectedUser(null)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          </DialogHeader>
+        <TabsContent value="top">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Referrals</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {(stats?.topReferrers ?? []).map((t) => (
+                <TableRow key={t.id}>
+                  <TableCell>{t.name}</TableCell>
+                  <TableCell>{t.email}</TableCell>
+                  <TableCell>{t.referrals}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TabsContent>
 
-          {selectedUser && (
-            <div className="space-y-4">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">First Name</span>
-                <span className="font-medium">{selectedUser.firstName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Last Name</span>
-                <span className="font-medium">{selectedUser.lastName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">ID</span>
-                <span className="font-medium">{selectedUser.fullId}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Email address</span>
-                <span className="font-medium">{selectedUser.fullEmail}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Status</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-status-success">
-                    Successfully verified
-                  </span>
-                  {selectedUser.verified && (
-                    <CheckCircle className="h-4 w-4 text-status-success" />
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+        <TabsContent value="campaigns">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Budget</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {campaigns.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-muted-foreground">
+                    No campaigns
+                  </TableCell>
+                </TableRow>
+              )}
+              {campaigns.map((c) => (
+                <TableRow key={c.id}>
+                  <TableCell>{c.name}</TableCell>
+                  <TableCell>{c.type}</TableCell>
+                  <TableCell>{c.budget ?? "—"}</TableCell>
+                  <TableCell>
+                    <Badge variant={c.isActive ? "default" : "secondary"}>
+                      {c.isActive ? "Active" : "Inactive"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => toggleCampaign(c)}
+                    >
+                      {c.isActive ? "Deactivate" : "Activate"}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

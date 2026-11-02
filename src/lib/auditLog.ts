@@ -1,3 +1,14 @@
+import { auditService } from "./api/audit";
+import type { AuditLogFilters } from "./api/audit";
+
+// Server is the source of truth for audit history (GET /admin/audit-logs).
+// The localStorage implementation below is deprecated: two admin browsers
+// must see the same persisted history, and server-generated mutation
+// events must not be duplicated by client-side logging. `logAuditEvent`
+// is a fire-and-forget POST for explicit UI actions only — do NOT call it
+// from approve/reject/suspend/flag/delete (the server audit interceptor
+// already records those mutations).
+
 export interface AuditEvent {
   id: string;
   action: string;
@@ -18,70 +29,51 @@ export interface AuditFilters {
   userId?: string;
 }
 
-const AUDIT_LOG_KEY = "surro_audit_logs";
-
 /**
- * Log an audit event
+ * Fire-and-forget server audit write. Never throws; never writes to
+ * localStorage. Resolves true when the server persisted the event.
  */
-export function logAuditEvent(
+export async function logAuditEvent(
   action: string,
   userId: string,
-  adminId: string,
-  adminEmail: string,
+  _adminId: string,
+  _adminEmail: string,
   details: Record<string, unknown> = {},
-  ipAddress?: string,
-  userAgent?: string
-): void {
+  _ipAddress?: string,
+  _userAgent?: string
+): Promise<boolean> {
   try {
-    const event: AuditEvent = {
-      id: `audit_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-      action,
-      userId,
-      adminId,
-      adminEmail,
-      timestamp: new Date().toISOString(),
-      details,
-      ipAddress,
-      userAgent,
-    };
-
-    // Get existing logs
-    const existingLogs = getAuditLogs();
-
-    // Add new event to beginning of array
-    const updatedLogs = [event, ...existingLogs];
-
-    // Keep only last 1000 events to prevent localStorage bloat
-    const trimmedLogs = updatedLogs.slice(0, 1000);
-
-    localStorage.setItem(AUDIT_LOG_KEY, JSON.stringify(trimmedLogs));
+    await auditService.createAuditLog({ action, userId, details });
+    return true;
   } catch (error) {
     console.error("Failed to log audit event:", error);
+    return false;
   }
 }
 
+/** Server-backed read. Replaces localStorage `getAuditLogs`. */
+export async function fetchAuditLogs(filters?: AuditFilters) {
+  return auditService.getAuditLogs(filters);
+}
+
+/** Server-backed stats. Replaces localStorage `getAuditStats`. */
+export async function fetchAuditStats() {
+  return auditService.getAuditStats();
+}
+
 /**
- * Get audit logs with optional filtering
+ * @deprecated — localStorage is not shared between browsers and is lost
+ * on refresh. Use `fetchAuditLogs` (GET /admin/audit-logs) instead.
  */
-export function getAuditLogs(filters?: AuditFilters): AuditEvent[] {
+export function getAuditLogs(): AuditEvent[] {
+  if (typeof window === "undefined") return [];
   try {
-    const logsJson = localStorage.getItem(AUDIT_LOG_KEY);
+    console.warn(
+      "getAuditLogs (localStorage) is deprecated — use fetchAuditLogs instead."
+    );
+    const logsJson = localStorage.getItem("surro_audit_logs");
     if (!logsJson) return [];
-
-    let logs: AuditEvent[] = JSON.parse(logsJson);
-
-    if (filters) {
-      logs = logs.filter((log) => {
-        if (filters.startDate && log.timestamp < filters.startDate)
-          return false;
-        if (filters.endDate && log.timestamp > filters.endDate) return false;
-        if (filters.adminId && log.adminId !== filters.adminId) return false;
-        if (filters.action && log.action !== filters.action) return false;
-        if (filters.userId && log.userId !== filters.userId) return false;
-        return true;
-      });
-    }
-
+    const logs: AuditEvent[] = JSON.parse(logsJson);
     return logs;
   } catch (error) {
     console.error("Failed to retrieve audit logs:", error);
@@ -90,28 +82,35 @@ export function getAuditLogs(filters?: AuditFilters): AuditEvent[] {
 }
 
 /**
- * Get audit logs for a specific user
+ * @deprecated — localStorage is not shared between browsers.
+ * Use `fetchAuditLogs({ userId })` instead.
  */
-export function getUserAuditLogs(userId: string): AuditEvent[] {
-  return getAuditLogs({ userId });
+export function getUserAuditLogs(_userId?: string): AuditEvent[] {
+  return getAuditLogs();
 }
 
 /**
- * Get audit logs for a specific admin
+ * @deprecated — localStorage is not shared between browsers.
+ * Use `fetchAuditLogs({ adminId })` instead.
  */
-export function getAdminAuditLogs(adminId: string): AuditEvent[] {
-  return getAuditLogs({ adminId });
+export function getAdminAuditLogs(_adminId?: string): AuditEvent[] {
+  return getAuditLogs();
 }
 
 /**
- * Clear audit logs (for testing purposes)
+ * @deprecated — no-op kept for backwards compatibility.
  */
 export function clearAuditLogs(): void {
-  localStorage.removeItem(AUDIT_LOG_KEY);
+  try {
+    localStorage.removeItem("surro_audit_logs");
+  } catch {
+    // ignore
+  }
 }
 
 /**
- * Get audit statistics
+ * @deprecated — localStorage stats are not authoritative.
+ * Use `fetchAuditStats` instead.
  */
 export function getAuditStats(days: number = 30): {
   totalEvents: number;
@@ -122,9 +121,9 @@ export function getAuditStats(days: number = 30): {
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - days);
 
-  const recentLogs = getAuditLogs({
-    startDate: cutoffDate.toISOString(),
-  });
+  const recentLogs = getAuditLogs().filter(
+    (log) => log.timestamp >= cutoffDate.toISOString()
+  );
 
   const eventsByAction: Record<string, number> = {};
   const eventsByAdmin: Record<string, number> = {};

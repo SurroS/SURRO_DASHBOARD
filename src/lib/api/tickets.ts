@@ -14,6 +14,7 @@ export interface TicketReply {
   ticketId?: string;
   message: string;
   authorId: string;
+  readAt?: string | null;
   author?: { id: string; email: string | null } | null;
   createdAt: string;
 }
@@ -27,6 +28,8 @@ export interface Ticket {
   userId: string;
   user?: { id: string; email: string | null } | null;
   assignedTo?: string | null;
+  conversationId?: string | null;
+  escalatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   replies?: TicketReply[];

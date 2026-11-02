@@ -6,62 +6,68 @@ import { Badge } from "@/components/ui/badge";
 import {
   DollarSign,
   TrendingUp,
-  Users,
   CreditCard,
   AlertTriangle,
-  BarChart3,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
-
-const financeStats = {
-  totalRevenue: 125000,
-  monthlyRevenue: 15000,
-  activeSubscriptions: 245,
-  pendingPayments: 12,
-  flaggedTransactions: 3,
-  avgTransactionValue: 850,
-};
-
-const recentTransactions = [
-  {
-    id: "#TXN001",
-    user: "john.smith@email.com",
-    amount: 2500,
-    type: "Subscription",
-    status: "Completed",
-    date: "2024-01-15",
-  },
-  {
-    id: "#TXN002",
-    user: "sarah.j@email.com",
-    amount: 1200,
-    type: "Payment",
-    status: "Pending",
-    date: "2024-01-15",
-  },
-  {
-    id: "#TXN003",
-    user: "mike.w@email.com",
-    amount: 500,
-    type: "Refund",
-    status: "Processed",
-    date: "2024-01-14",
-  },
-];
+import { useRouter } from "next/navigation";
+import { useRevenue, useRecentTransactions } from "@/hooks/useAnalytics";
 
 const getStatusBadgeClass = (status: string) => {
-  switch (status.toLowerCase()) {
-    case "completed":
+  switch (status.toUpperCase()) {
+    case "SUCCESS":
+    case "COMPLETED":
       return "bg-green-100 text-green-800 border-green-200";
-    case "pending":
+    case "PENDING":
       return "bg-orange-100 text-orange-800 border-orange-200";
-    case "processed":
-      return "bg-blue-100 text-blue-800 border-blue-200";
+    case "FAILED":
+    case "CANCELLED":
+      return "bg-red-100 text-red-800 border-red-200";
     default:
       return "bg-gray-100 text-gray-800 border-gray-200";
   }
 };
 
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
 export default function FinanceDashboard() {
+  const router = useRouter();
+  const { revenue, loading, error } = useRevenue();
+  const {
+    transactions,
+    loading: txLoading,
+    error: txError,
+  } = useRecentTransactions(5);
+  const { total: pendingTotal } = useRecentTransactions(1, "PENDING");
+  const { total: failedTotal } = useRecentTransactions(1, "FAILED");
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <span className="ml-2 text-muted-foreground">Loading dashboard...</span>
+      </div>
+    );
+  }
+
+  if (error || !revenue) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <AlertCircle className="h-6 w-6 text-red-500" />
+        <span className="ml-2 text-red-500">
+          {error ?? "Failed to load dashboard"}
+        </span>
+      </div>
+    );
+  }
+
+  const latestMonth = [...(revenue.monthlyRevenue ?? [])].pop();
+
   return (
     <div className="space-y-6">
       <div>
@@ -80,10 +86,10 @@ export default function FinanceDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              ${financeStats.totalRevenue.toLocaleString()}
+              ${revenue.totalRevenue.toLocaleString()}
             </div>
             <p className="text-xs text-muted-foreground">
-              +8.2% from last month
+              Successful transactions
             </p>
           </CardContent>
         </Card>
@@ -91,16 +97,18 @@ export default function FinanceDashboard() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
-              Monthly Revenue
+              Latest Month
             </CardTitle>
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              ${financeStats.monthlyRevenue.toLocaleString()}
+              {latestMonth
+                ? `$${latestMonth.revenue.toLocaleString()}`
+                : "—"}
             </div>
             <p className="text-xs text-muted-foreground">
-              +12% from last month
+              {latestMonth ? latestMonth.month : "No revenue data yet"}
             </p>
           </CardContent>
         </Card>
@@ -108,15 +116,13 @@ export default function FinanceDashboard() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">
-              Active Subscriptions
+              Pending Payments
             </CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
+            <CreditCard className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">
-              {financeStats.activeSubscriptions}
-            </div>
-            <p className="text-xs text-muted-foreground">+5 new this week</p>
+            <div className="text-2xl font-bold">{pendingTotal}</div>
+            <p className="text-xs text-muted-foreground">Awaiting confirmation</p>
           </CardContent>
         </Card>
 
@@ -129,10 +135,10 @@ export default function FinanceDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              ${financeStats.avgTransactionValue}
+              ${Math.round(revenue.avgTransaction).toLocaleString()}
             </div>
             <p className="text-xs text-muted-foreground">
-              +$50 from last month
+              Successful average
             </p>
           </CardContent>
         </Card>
@@ -151,24 +157,30 @@ export default function FinanceDashboard() {
                 <div>
                   <p className="font-medium">Pending Payments</p>
                   <p className="text-sm text-gray-600">
-                    {financeStats.pendingPayments} transactions
+                    {pendingTotal} transactions
                   </p>
                 </div>
               </div>
-              <Button size="sm">Review</Button>
+              <Button size="sm" onClick={() => router.push("/subscriptions")}>
+                Review
+              </Button>
             </div>
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="h-5 w-5 text-red-600" />
                 <div>
-                  <p className="font-medium">Flagged Transactions</p>
+                  <p className="font-medium">Failed Transactions</p>
                   <p className="text-sm text-gray-600">
-                    {financeStats.flaggedTransactions} transactions
+                    {failedTotal} transactions
                   </p>
                 </div>
               </div>
-              <Button size="sm" variant="outline">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => router.push("/subscriptions")}
+              >
                 Investigate
               </Button>
             </div>
@@ -180,55 +192,106 @@ export default function FinanceDashboard() {
             <CardTitle>Recent Transactions</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              {recentTransactions.map((transaction, index) => (
-                <div
-                  key={index}
-                  className="flex items-center justify-between p-3 border rounded-lg"
-                >
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-medium text-sm">
-                        {transaction.id}
-                      </span>
-                      <Badge
-                        variant="secondary"
-                        className={getStatusBadgeClass(transaction.status)}
-                      >
-                        {transaction.status}
-                      </Badge>
+            {txLoading ? (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                <span className="ml-2 text-muted-foreground text-sm">
+                  Loading transactions...
+                </span>
+              </div>
+            ) : txError ? (
+              <div className="flex items-center justify-center p-8">
+                <AlertCircle className="h-5 w-5 text-red-500" />
+                <span className="ml-2 text-red-500 text-sm">{txError}</span>
+              </div>
+            ) : transactions.length === 0 ? (
+              <p className="text-center text-sm text-muted-foreground p-8">
+                No transactions yet
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {transactions.map((transaction) => (
+                  <div
+                    key={transaction.id}
+                    className="flex items-center justify-between p-3 border rounded-lg"
+                  >
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <Badge
+                          variant="secondary"
+                          className={getStatusBadgeClass(transaction.status)}
+                        >
+                          {transaction.status}
+                        </Badge>
+                        <Badge variant="outline" className="text-xs">
+                          {transaction.type}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-gray-600">
+                        {transaction.user?.email ?? transaction.walletId}
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        {transaction.reference ?? transaction.id} •{" "}
+                        {formatTimestamp(transaction.createdAt)}
+                      </p>
                     </div>
-                    <p className="text-sm text-gray-600">{transaction.user}</p>
-                    <p className="text-xs text-gray-500">
-                      {transaction.type} • {transaction.date}
-                    </p>
+                    <div className="text-right">
+                      <p className="font-medium">
+                        {transaction.amount.toLocaleString()}{" "}
+                        {transaction.currency}
+                      </p>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <p className="font-medium">
-                      ${transaction.amount.toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Revenue Chart Placeholder */}
+      {/* Revenue Chart */}
       <Card>
         <CardHeader>
           <CardTitle>Revenue Overview</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="h-64 flex items-center justify-center bg-gray-50 rounded-lg">
-            <div className="text-center">
-              <BarChart3 className="h-12 w-12 text-gray-400 mx-auto mb-2" />
-              <p className="text-gray-500">
-                Revenue chart will be implemented here
-              </p>
+          {!revenue.monthlyRevenue || revenue.monthlyRevenue.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground p-8">
+              No revenue data yet
+            </p>
+          ) : (
+            <div className="flex items-end gap-2 h-64 pt-4">
+              {revenue.monthlyRevenue.map((point) => {
+                const max = Math.max(
+                  ...revenue.monthlyRevenue.map((p) => p.revenue),
+                  1
+                );
+                return (
+                  <div
+                    key={point.month}
+                    className="flex-1 flex flex-col items-center gap-1"
+                    title={`${point.month}: $${point.revenue.toLocaleString()}`}
+                  >
+                    <span className="text-xs text-muted-foreground">
+                      ${point.revenue.toLocaleString()}
+                    </span>
+                    <div
+                      className="w-full bg-primary/80 rounded-t-md"
+                      style={{
+                        height: `${Math.max(
+                          4,
+                          (point.revenue / max) * 180
+                        )}px`,
+                      }}
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {point.month}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-          </div>
+          )}
         </CardContent>
       </Card>
     </div>

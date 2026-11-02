@@ -1,10 +1,11 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Ban, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import { MoreHorizontal, UserX, UserCheck, AlertTriangle } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -13,216 +14,221 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/components/ui/use-toast";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import RouteGuard from "@/components/RouteGuard";
 import MainLayout from "@/layouts/MainLayout";
+import {
+  moderationService,
+  moderationUserName,
+  type Suspension,
+  type SuspensionStats,
+} from "@/lib/api/moderation";
+import { subscribeRealtime } from "@/lib/realtime";
 
-const suspensionData = {
-  active: [
-    {
-      id: "#SUS001",
-      name: "John Smith",
-      email: "john.smith@email.com",
-      role: "Surrogate",
-      suspendedDate: "2024-01-10",
-      reason: "Violation of Terms",
-      status: "Suspended",
-      duration: "30 days",
-    },
-    {
-      id: "#SUS002",
-      name: "Sarah Johnson",
-      email: "sarah.j@email.com",
-      role: "Parent",
-      suspendedDate: "2024-01-08",
-      reason: "Payment Issues",
-      status: "Suspended",
-      duration: "14 days",
-    },
-  ],
-  pending: [
-    {
-      id: "#SUS003",
-      name: "Mike Wilson",
-      email: "mike.w@email.com",
-      role: "Agent",
-      suspendedDate: "2024-01-15",
-      reason: "Suspicious Activity",
-      status: "Pending Review",
-      duration: "TBD",
-    },
-  ],
-  lifted: [
-    {
-      id: "#SUS004",
-      name: "Emma Davis",
-      email: "emma.d@email.com",
-      role: "Clinic",
-      suspendedDate: "2024-01-05",
-      liftedDate: "2024-01-12",
-      reason: "Documentation Issues",
-      status: "Lifted",
-      duration: "7 days",
-    },
-  ],
-};
+type Filter = "ACTIVE" | "LIFTED";
 
-const getStatusBadgeClass = (status: string) => {
-  switch (status.toLowerCase()) {
-    case "suspended":
-      return "bg-red-100 text-red-800 border-red-200";
-    case "pending review":
-      return "bg-orange-100 text-orange-800 border-orange-200";
-    case "lifted":
-      return "bg-green-100 text-green-800 border-green-200";
-    default:
-      return "bg-gray-100 text-gray-800 border-gray-200";
-  }
-};
+function SuspensionsContent() {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [items, setItems] = useState<Suspension[]>([]);
+  const [stats, setStats] = useState<SuspensionStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("ACTIVE");
+  const [liftingId, setLiftingId] = useState<string | null>(null);
 
-interface Suspension {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  suspendedDate: string;
-  reason: string;
-  status: string;
-  duration: string;
+  const load = useCallback(async () => {
+    try {
+      const [list, s] = await Promise.all([
+        moderationService.getSuspensions({ limit: 100 }),
+        moderationService.getSuspensionStats(),
+      ]);
+      setItems(list.data);
+      setStats(s);
+      setError(null);
+    } catch {
+      setError("Could not load suspensions.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const unsubscribe = subscribeRealtime(["moderation_update"], () => {
+      load();
+    });
+    const timer = setInterval(load, 60000);
+    return () => {
+      unsubscribe();
+      clearInterval(timer);
+    };
+  }, [load]);
+
+  const visible = useMemo(
+    () =>
+      items.filter((s) =>
+        filter === "ACTIVE" ? s.status !== "LIFTED" : s.status === "LIFTED"
+      ),
+    [items, filter]
+  );
+
+  const lift = async (s: Suspension) => {
+    if (liftingId) return;
+    setLiftingId(s.id);
+    try {
+      await moderationService.liftSuspension(s.id);
+      toast({
+        title: "Account reinstated",
+        description: `${moderationUserName(s.user)} was notified.`,
+      });
+      await load();
+    } catch {
+      toast({
+        title: "Could not reinstate",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setLiftingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Suspensions</h1>
+        <p className="text-sm text-muted-foreground">
+          Suspended users are signed out and blocked from logging in. To
+          suspend someone, open their profile in User Management or use a
+          flagged account.
+        </p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        {[
+          { label: "Active", value: stats?.active, icon: Ban },
+          { label: "Pending review", value: stats?.pending, icon: Clock },
+          { label: "Lifted", value: stats?.lifted, icon: CheckCircle2 },
+        ].map((s) => (
+          <Card key={s.label}>
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="text-sm text-muted-foreground">{s.label}</p>
+                <p className="text-2xl font-bold">{s.value ?? "—"}</p>
+              </div>
+              <s.icon className="h-6 w-6 text-muted-foreground" />
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+        <TabsList>
+          <TabsTrigger value="ACTIVE">Active</TabsTrigger>
+          <TabsTrigger value="LIFTED">Lifted</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <Card>
+        <CardContent className="p-0">
+          {loading ? (
+            <div className="flex items-center justify-center p-10 text-muted-foreground">
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+              Loading...
+            </div>
+          ) : error ? (
+            <div className="p-10 text-center text-red-600">{error}</div>
+          ) : visible.length === 0 ? (
+            <div className="p-10 text-center text-muted-foreground">
+              No {filter === "ACTIVE" ? "active" : "lifted"} suspensions.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>User</TableHead>
+                  <TableHead>Reason</TableHead>
+                  <TableHead>Suspended</TableHead>
+                  <TableHead>Ends</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell>
+                      <button
+                        className="text-left hover:underline"
+                        onClick={() =>
+                          router.push(`/user-management/${s.userId}`)
+                        }
+                      >
+                        <div className="font-medium">
+                          {moderationUserName(s.user)}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {s.user?.email ?? "—"} · {s.user?.role ?? ""}
+                        </div>
+                      </button>
+                    </TableCell>
+                    <TableCell className="max-w-xs">{s.reason}</TableCell>
+                    <TableCell>
+                      {new Date(s.suspendedAt).toLocaleDateString()}
+                    </TableCell>
+                    <TableCell>
+                      {s.status === "LIFTED" ? (
+                        <Badge variant="secondary">
+                          Lifted
+                          {s.liftedAt
+                            ? ` ${new Date(s.liftedAt).toLocaleDateString()}`
+                            : ""}
+                        </Badge>
+                      ) : s.endsAt ? (
+                        new Date(s.endsAt).toLocaleDateString()
+                      ) : (
+                        <Badge
+                          variant="secondary"
+                          className="bg-red-100 text-red-800 border-red-200"
+                        >
+                          Indefinite
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {s.status !== "LIFTED" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={liftingId !== null}
+                          onClick={() => lift(s)}
+                        >
+                          {liftingId === s.id && (
+                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                          )}
+                          Reinstate
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
-
-const SuspensionTable = ({ suspensions }: { suspensions: Suspension[] }) => (
-  <Card>
-    <CardContent className="p-0">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="w-12">
-              <Checkbox />
-            </TableHead>
-            <TableHead>Suspension ID</TableHead>
-            <TableHead>Name</TableHead>
-            <TableHead>Email</TableHead>
-            <TableHead>Role</TableHead>
-            <TableHead>Reason</TableHead>
-            <TableHead>Duration</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="w-12"></TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {suspensions.map((suspension, index) => (
-            <TableRow key={index}>
-              <TableCell>
-                <Checkbox />
-              </TableCell>
-              <TableCell className="font-medium">{suspension.id}</TableCell>
-              <TableCell>{suspension.name}</TableCell>
-              <TableCell>
-                <span className="text-primary hover:underline cursor-pointer">
-                  {suspension.email}
-                </span>
-              </TableCell>
-              <TableCell>{suspension.role}</TableCell>
-              <TableCell>
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-orange-500" />
-                  {suspension.reason}
-                </div>
-              </TableCell>
-              <TableCell>{suspension.duration}</TableCell>
-              <TableCell>
-                <Badge
-                  variant="secondary"
-                  className={getStatusBadgeClass(suspension.status)}
-                >
-                  {suspension.status}
-                </Badge>
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline">
-                    <UserCheck className="h-4 w-4 text-green-600" />
-                  </Button>
-                  <Button size="sm" variant="outline">
-                    <UserX className="h-4 w-4 text-red-600" />
-                  </Button>
-                  <Button variant="ghost" size="icon">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </CardContent>
-  </Card>
-);
 
 export default function SuspensionsPage() {
   return (
     <ProtectedRoute>
       <RouteGuard>
         <MainLayout>
-          <div className="space-y-6">
-            <div>
-              <h1 className="text-2xl font-bold mb-1">User Suspensions</h1>
-              <p className="text-gray-600">
-                Manage user account suspensions and review pending cases
-              </p>
-            </div>
-
-            <Tabs defaultValue="active" className="space-y-6">
-              <TabsList className="grid w-fit grid-cols-3 bg-transparent p-0 h-auto gap-6">
-                <TabsTrigger
-                  value="active"
-                  className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=inactive]:bg-transparent data-[state=inactive]:text-muted-foreground data-[state=inactive]:shadow-none border-0 rounded-md px-4 py-2"
-                >
-                  Active Suspensions
-                </TabsTrigger>
-                <TabsTrigger
-                  value="pending"
-                  className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=inactive]:bg-transparent data-[state=inactive]:text-muted-foreground data-[state=inactive]:shadow-none border-0 rounded-md px-4 py-2"
-                >
-                  Pending Review
-                </TabsTrigger>
-                <TabsTrigger
-                  value="lifted"
-                  className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=inactive]:bg-transparent data-[state=inactive]:text-muted-foreground data-[state=inactive]:shadow-none border-0 rounded-md px-4 py-2"
-                >
-                  Lifted Suspensions
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="active" className="mt-6">
-                <SuspensionTable suspensions={suspensionData.active} />
-              </TabsContent>
-
-              <TabsContent value="pending" className="mt-6">
-                <SuspensionTable suspensions={suspensionData.pending} />
-              </TabsContent>
-
-              <TabsContent value="lifted" className="mt-6">
-                <SuspensionTable suspensions={suspensionData.lifted} />
-              </TabsContent>
-            </Tabs>
-
-            <div className="flex justify-between items-center">
-              <div className="text-sm text-gray-600">
-                Total:{" "}
-                {suspensionData.active.length +
-                  suspensionData.pending.length +
-                  suspensionData.lifted.length}{" "}
-                suspensions
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline">Bulk Actions</Button>
-                <Button>New Suspension</Button>
-              </div>
-            </div>
-          </div>
+          <SuspensionsContent />
         </MainLayout>
       </RouteGuard>
     </ProtectedRoute>

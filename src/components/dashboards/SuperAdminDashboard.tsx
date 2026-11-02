@@ -1,11 +1,18 @@
 "use client";
 
+import type { ReactNode } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import PressableRow from "@/components/dashboards/PressableRow";
 import {
   Crown,
   Users,
+  UserPlus,
+  CheckCircle,
+  Briefcase,
+  Building2,
+  Scale,
   BarChart3,
   Settings,
   Shield,
@@ -16,6 +23,26 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAnalyticsOverview, useActivityFeed } from "@/hooks/useAnalytics";
+import { useAdminUsers } from "@/hooks/useAdminUsers";
+
+function StatCardLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Card className="h-full transition-colors hover:border-primary/50 hover:shadow-md">
+        {children}
+      </Card>
+    </Link>
+  );
+}
 
 const getTypeBadgeClass = (type: string) => {
   switch (type) {
@@ -38,6 +65,11 @@ function formatTimestamp(value: string): string {
 export default function SuperAdminDashboard() {
   const router = useRouter();
   const { overview, loading, error } = useAnalyticsOverview();
+  const {
+    total: totalLawyers,
+    loading: lawyersLoading,
+    error: lawyersError,
+  } = useAdminUsers({ page: 1, limit: 1, role: "LAWYER" });
   const {
     activities,
     loading: activitiesLoading,
@@ -78,7 +110,7 @@ export default function SuperAdminDashboard() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Card>
+        <StatCardLink href="/user-management?role=all">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Users</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
@@ -92,9 +124,50 @@ export default function SuperAdminDashboard() {
               {overview.userGrowthPercent}% growth
             </p>
           </CardContent>
-        </Card>
+        </StatCardLink>
 
-        <Card>
+        <StatCardLink href="/user-management?role=parents">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">
+              Intended Parents
+            </CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {Number(overview.totalIntendedParents || 0).toLocaleString()}
+            </div>
+            <p className="text-xs text-muted-foreground">Registered parents</p>
+          </CardContent>
+        </StatCardLink>
+
+        <StatCardLink href="/user-management?role=agents">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Agents</CardTitle>
+            <Briefcase className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {Number(overview.totalAgents || 0).toLocaleString()}
+            </div>
+            <p className="text-xs text-muted-foreground">Registered agents</p>
+          </CardContent>
+        </StatCardLink>
+
+        <StatCardLink href="/user-management?role=clinics">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Clinics</CardTitle>
+            <Building2 className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {Number(overview.totalClinics || 0).toLocaleString()}
+            </div>
+            <p className="text-xs text-muted-foreground">Registered clinics</p>
+          </CardContent>
+        </StatCardLink>
+
+        <StatCardLink href="/user-management?role=surrogate">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Surrogates</CardTitle>
             <Users className="h-4 w-4 text-muted-foreground" />
@@ -104,12 +177,48 @@ export default function SuperAdminDashboard() {
               {Number(overview.totalSurrogates || 0).toLocaleString()}
             </div>
             <p className="text-xs text-muted-foreground">
-              Registered surrogate users
+              Registered surrogates
             </p>
           </CardContent>
-        </Card>
+        </StatCardLink>
 
-        <Card>
+        <StatCardLink href="/user-management?role=lawyers">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Lawyers</CardTitle>
+            <Scale className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {lawyersLoading || lawyersError
+                ? "—"
+                : totalLawyers.toLocaleString()}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {lawyersError
+                ? "Unable to load lawyer count"
+                : lawyersLoading
+                  ? "Loading count..."
+                  : "Registered lawyers"}
+            </p>
+          </CardContent>
+        </StatCardLink>
+
+        <StatCardLink href="/user-management/approvals">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">
+              Pending Approvals
+            </CardTitle>
+            <CheckCircle className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{overview.pendingApprovals}</div>
+            <p className="text-xs text-muted-foreground">
+              Accounts and KYC awaiting review
+            </p>
+          </CardContent>
+        </StatCardLink>
+
+        <StatCardLink href="/analytics">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">System Health</CardTitle>
             <Shield className="h-4 w-4 text-muted-foreground" />
@@ -122,9 +231,9 @@ export default function SuperAdminDashboard() {
               {overview.totalEmployees} employees on platform
             </p>
           </CardContent>
-        </Card>
+        </StatCardLink>
 
-        <Card>
+        <StatCardLink href="/subscriptions">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
             <TrendingUp className="h-4 w-4 text-muted-foreground" />
@@ -134,12 +243,12 @@ export default function SuperAdminDashboard() {
               ${Number(overview.totalRevenue || 0).toLocaleString()}
             </div>
             <p className="text-xs text-muted-foreground">
-              {overview.pendingApprovals} pending approvals
+              Wallet and subscription payments
             </p>
           </CardContent>
-        </Card>
+        </StatCardLink>
 
-        <Card>
+        <StatCardLink href="/tickets">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium">Open Tickets</CardTitle>
             <AlertTriangle className="h-4 w-4 text-muted-foreground" />
@@ -148,7 +257,7 @@ export default function SuperAdminDashboard() {
             <div className="text-2xl font-bold">{overview.openTickets}</div>
             <p className="text-xs text-muted-foreground">Requires attention</p>
           </CardContent>
-        </Card>
+        </StatCardLink>
       </div>
 
       {/* System Overview */}
@@ -203,56 +312,60 @@ export default function SuperAdminDashboard() {
           <CardHeader>
             <CardTitle>Quick Actions</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Users className="h-5 w-5 text-blue-600" />
-                <div>
-                  <p className="font-medium">Employee Management</p>
-                  <p className="text-sm text-gray-600">Manage all employees</p>
-                </div>
+          <CardContent className="space-y-1">
+            <PressableRow onPress={() => router.push("/employee-management")}>
+              <Users className="h-5 w-5 text-blue-600" />
+              <div>
+                <p className="font-medium">Employee Management</p>
+                <p className="text-sm text-gray-600">Manage all employees</p>
               </div>
-              <Button
-                size="sm"
-                onClick={() => router.push("/employee-management")}
-              >
-                Manage
-              </Button>
-            </div>
+            </PressableRow>
 
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <BarChart3 className="h-5 w-5 text-purple-600" />
-                <div>
-                  <p className="font-medium">System Analytics</p>
-                  <p className="text-sm text-gray-600">View detailed metrics</p>
-                </div>
+            <PressableRow
+              onPress={() => router.push("/employee-management/registration")}
+            >
+              <UserPlus className="h-5 w-5 text-green-600" />
+              <div>
+                <p className="font-medium">Add Employee</p>
+                <p className="text-sm text-gray-600">Register a new employee</p>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => router.push("/analytics")}
-              >
-                View
-              </Button>
-            </div>
+            </PressableRow>
 
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Settings className="h-5 w-5 text-gray-600" />
-                <div>
-                  <p className="font-medium">System Settings</p>
-                  <p className="text-sm text-gray-600">Configure system</p>
-                </div>
+            <PressableRow onPress={() => router.push("/investors/add")}>
+              <Briefcase className="h-5 w-5 text-teal-600" />
+              <div>
+                <p className="font-medium">Add Investor</p>
+                <p className="text-sm text-gray-600">
+                  Create an investor dashboard login
+                </p>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => router.push("/settings")}
-              >
-                Configure
-              </Button>
-            </div>
+            </PressableRow>
+
+            <PressableRow onPress={() => router.push("/user-management/approvals")}>
+              <CheckCircle className="h-5 w-5 text-orange-600" />
+              <div>
+                <p className="font-medium">Approvals</p>
+                <p className="text-sm text-gray-600">
+                  {overview.pendingApprovals} accounts awaiting review
+                </p>
+              </div>
+            </PressableRow>
+
+            <PressableRow onPress={() => router.push("/analytics")}>
+              <BarChart3 className="h-5 w-5 text-purple-600" />
+              <div>
+                <p className="font-medium">System Analytics</p>
+                <p className="text-sm text-gray-600">View detailed metrics</p>
+              </div>
+            </PressableRow>
+
+            <PressableRow onPress={() => router.push("/settings")}>
+              <Settings className="h-5 w-5 text-gray-600" />
+              <div>
+                <p className="font-medium">System Settings</p>
+                <p className="text-sm text-gray-600">Configure system</p>
+              </div>
+            </PressableRow>
           </CardContent>
         </Card>
       </div>
@@ -280,11 +393,12 @@ export default function SuperAdminDashboard() {
               No recent events
             </p>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {activities.map((event) => (
-                <div
+                <PressableRow
                   key={event.id}
-                  className="flex items-center justify-between p-3 border rounded-lg"
+                  className="border"
+                  onPress={() => router.push("/audit-logs")}
                 >
                   <div className="flex-1">
                     <div className="flex items-center gap-2 mb-1">
@@ -303,14 +417,7 @@ export default function SuperAdminDashboard() {
                       {event.user} • {formatTimestamp(event.timestamp)}
                     </p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => router.push("/audit-logs")}
-                  >
-                    View Details
-                  </Button>
-                </div>
+                </PressableRow>
               ))}
             </div>
           )}

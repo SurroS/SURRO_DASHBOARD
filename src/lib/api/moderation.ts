@@ -18,6 +18,31 @@ export interface FlagUser {
   id: string;
   email: string | null;
   role: string;
+  name?: string | null;
+  isSuspended?: boolean;
+  surrogateProfile?: { firstName?: string | null; lastName?: string | null } | null;
+  intendedParentProfile?: { fullName?: string | null } | null;
+  agentProfile?: { fullName?: string | null } | null;
+  reportsReceived?: {
+    id: string;
+    reason: string;
+    reasonDetail?: string | null;
+    createdAt: string;
+    reporter?: { id: string; email: string | null; name?: string | null } | null;
+  }[];
+}
+
+export function moderationUserName(u?: FlagUser | null): string {
+  if (!u) return "Unknown user";
+  const sp = u.surrogateProfile;
+  return (
+    u.name ||
+    (sp?.firstName ? `${sp.firstName} ${sp.lastName ?? ""}`.trim() : "") ||
+    u.intendedParentProfile?.fullName ||
+    u.agentProfile?.fullName ||
+    u.email ||
+    "Unknown user"
+  );
 }
 
 export interface Flag {
@@ -27,6 +52,8 @@ export interface Flag {
   reason: string;
   severity: FlagSeverity;
   status: FlagStatus;
+  source?: "ADMIN" | "REPORT";
+  reportCount?: number;
   createdAt: string;
   resolvedAt?: string | null;
   resolution?: string | null;
@@ -41,11 +68,13 @@ export interface Suspension {
   duration?: number | null;
   status: SuspensionStatus;
   suspendedAt: string;
+  endsAt?: string | null;
   liftedAt?: string | null;
 }
 
 export interface FlagStats {
   total: number;
+  open?: number;
   high: number;
   medium: number;
   low: number;
@@ -109,6 +138,11 @@ export const moderationService = {
     duration?: number;
   }) =>
     apiClient.post<Suspension>("/admin/suspensions", data).then((r) => r.data),
+
+  liftUserSuspension: (userId: string) =>
+    apiClient
+      .patch<Suspension>(`/admin/suspensions/user/${userId}/lift`)
+      .then((r) => r.data),
 
   liftSuspension: (id: string) =>
     apiClient
