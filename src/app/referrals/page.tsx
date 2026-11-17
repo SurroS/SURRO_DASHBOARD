@@ -147,7 +147,9 @@ function ReferralsContent() {
           <Metric label="Rewarded" value={stats.rewarded} />
           <Metric
             label="Rewards paid"
-            value={`${stats.rewardCurrency} ${stats.totalRewardsPaid.toLocaleString()}`}
+            value={`${stats.rewardCurrency ?? ""} ${Number(
+              stats.totalRewardsPaid ?? 0,
+            ).toLocaleString()}`}
           />
         </div>
       )}

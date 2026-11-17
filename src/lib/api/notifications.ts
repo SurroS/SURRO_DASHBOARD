@@ -53,6 +53,24 @@ export function isNotificationRead(n: Notification): boolean {
   return false;
 }
 
+/** Admin history rows include the recipient. */
+export interface AdminNotification extends Notification {
+  user?: {
+    id: string;
+    email: string;
+    name?: string | null;
+    role: string;
+  };
+}
+
+export interface AdminNotificationPage {
+  data: AdminNotification[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface NotificationPreference {
   emailNotification: boolean;
   smsNotification: boolean;
@@ -87,6 +105,30 @@ export const notificationService = {
 
   delete: (id: string) =>
     apiClient.delete<MessageResponse>(`/notifications/${id}`).then((r) => r.data),
+
+  getAdminHistory: (params?: {
+    page?: number;
+    limit?: number;
+    userId?: string;
+    isRead?: boolean;
+    type?: string;
+    search?: string;
+  }) =>
+    apiClient
+      .get<AdminNotificationPage>("/admin/notifications", { params })
+      .then((r) => r.data),
+
+  resendAdmin: (id: string) =>
+    apiClient
+      .post<{ id: string; resent: boolean; recipient: string }>(
+        `/admin/notifications/${id}/resend`
+      )
+      .then((r) => r.data),
+
+  deleteAdmin: (id: string) =>
+    apiClient
+      .delete<MessageResponse>(`/admin/notifications/${id}`)
+      .then((r) => r.data),
 
   getPreferences: () =>
     apiClient.get<NotificationPreference>("/notifications/preferences/me").then((r) => r.data),
