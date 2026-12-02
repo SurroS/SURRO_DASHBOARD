@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  env: {
+    NEXT_PUBLIC_API_BASE_URL:
+      process.env.NEXT_PUBLIC_API_BASE_URL ??
+      "https://dev.surrosantara.space",
+  },
   async rewrites() {
     // Proxy /api/* -> Railway backend server-side to bypass browser CORS.
     // Browser calls same-origin (http://192.168.1.2:3000/api/v1/...),
