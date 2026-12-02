@@ -43,6 +43,12 @@ export const SEARCHABLE_PAGES: SearchablePage[] = [
     keywords: ["ticket", "support", "help", "issue", "conversation"],
   },
   {
+    label: "Resources",
+    href: "/resources",
+    description: "Articles, PDFs, images and YouTube videos shared with users",
+    keywords: ["resource", "resources", "pdf", "video", "youtube", "image", "bucket", "document", "visibility"],
+  },
+  {
     label: "Subscriptions",
     href: "/subscriptions",
     description: "Plans, billing and payment history",

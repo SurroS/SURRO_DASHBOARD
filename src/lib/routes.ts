@@ -6,6 +6,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/user-management",
     "/user-management/approvals",
     "/user-management/flagged-accounts",
+    "/resources",
     "/tickets",
     "/notifications",
   ],
@@ -13,6 +14,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/dashboard",
     "/user-management",
     "/subscriptions",
+    "/resources",
     "/user-management/flagged-accounts",
     "/tickets",
     "/notifications",
@@ -21,6 +23,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/dashboard",
     "/user-management",
     "/subscriptions",
+    "/resources",
     "/user-management/flagged-accounts",
     "/employee-management",
     "/employee-management/registration",
@@ -32,6 +35,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
   marketing_admin: [
     "/dashboard",
     "/marketer",
+    "/resources",
     "/tickets",
     "/notifications",
     "/settings",
@@ -45,6 +49,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/employee-management/registration",
     "/employee-management/log-history",
     "/subscriptions",
+    "/resources",
     "/referrals",
     "/tickets",
     "/analytics",
@@ -57,6 +62,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/dashboard",
     "/user-management",
     "/user-management/approvals",
+    "/resources",
     "/notifications",
   ],
   investor_admin: ["/dashboard", "/analytics", "/notifications"],
@@ -109,8 +115,8 @@ export function hasRouteAccess(
  */
 export function getAccessibleRoutes(userRole: AdminRole | null | undefined): string[] {
   if (!userRole) return [];
-
   const allowedRoutes = ROLE_ROUTES[userRole];
+  if (!allowedRoutes) return [];
 
   // Super admin has access to all routes
   if (allowedRoutes.includes("*")) return ["*"];

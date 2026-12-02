@@ -8,6 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { X, Loader2, AlertCircle, Plus, Pencil, Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -62,7 +69,7 @@ const emptyPlanForm = (): PlanFormState => ({
   name: "",
   description: "",
   role: "",
-  interval: "",
+  interval: "MONTHLY",
   intervalCount: "1",
   isActive: true,
   productId: "",
@@ -136,6 +143,11 @@ function PlanFormDialog({
       setFormError("Interval count must be a number of 1 or more.");
       return;
     }
+    const interval = form.interval.trim().toUpperCase();
+    if (interval !== "MONTHLY" && interval !== "YEARLY") {
+      setFormError("Interval must be Monthly or Yearly.");
+      return;
+    }
     {
       const regions = form.regions.filter(
         (r) => r.region.trim() || r.currency.trim() || r.price.trim()
@@ -206,12 +218,18 @@ function PlanFormDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="plan-interval">Interval *</Label>
-              <Input
-                id="plan-interval"
-                value={form.interval}
-                onChange={(e) => set({ interval: e.target.value })}
-                placeholder="e.g. month, year"
-              />
+              <Select
+                value={form.interval.toUpperCase()}
+                onValueChange={(v) => set({ interval: v })}
+              >
+                <SelectTrigger id="plan-interval">
+                  <SelectValue placeholder="Select interval" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MONTHLY">Monthly</SelectItem>
+                  <SelectItem value="YEARLY">Yearly</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="plan-count">Interval count</Label>
@@ -225,12 +243,20 @@ function PlanFormDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="plan-role">Role</Label>
-              <Input
-                id="plan-role"
-                value={form.role}
-                onChange={(e) => set({ role: e.target.value })}
-                placeholder="e.g. SURROGATE (optional)"
-              />
+              <Select
+                value={form.role.toUpperCase() || "ALL"}
+                onValueChange={(v) => set({ role: v === "ALL" ? "" : v })}
+              >
+                <SelectTrigger id="plan-role">
+                  <SelectValue placeholder="All roles" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All roles</SelectItem>
+                  <SelectItem value="AGENT">Agents</SelectItem>
+                  <SelectItem value="SURROGATE">Surrogates</SelectItem>
+                  <SelectItem value="INTENDED_PARENT">Intended parents</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="flex items-end gap-2 pb-2">
               <Checkbox
@@ -465,8 +491,8 @@ function SubscriptionsContent() {
         await adminService.createSubscriptionPlan({
           name: form.name.trim(),
           description: form.description.trim() || undefined,
-          role: form.role.trim() || undefined,
-          interval: form.interval.trim(),
+          role: form.role.trim().toUpperCase() || undefined,
+          interval: form.interval.trim().toUpperCase(),
           intervalCount: Number(form.intervalCount),
           isActive: form.isActive,
           productId: form.productId.trim(),
@@ -480,8 +506,8 @@ function SubscriptionsContent() {
           regions: form.regions
             .filter((r) => r.region.trim() || r.currency.trim() || r.price.trim())
             .map((r) => ({
-              region: r.region.trim(),
-              currency: r.currency.trim(),
+              region: r.region.trim().toUpperCase(),
+              currency: r.currency.trim().toUpperCase(),
               price: Number(r.price),
             })),
         });
@@ -490,8 +516,8 @@ function SubscriptionsContent() {
         await adminService.updateSubscriptionPlan(editingPlan.id, {
           name: form.name.trim(),
           description: form.description.trim() || undefined,
-          role: form.role.trim() || undefined,
-          interval: form.interval.trim(),
+          role: form.role.trim().toUpperCase() || undefined,
+          interval: form.interval.trim().toUpperCase(),
           intervalCount: Number(form.intervalCount),
           isActive: form.isActive,
           features: form.features
@@ -504,8 +530,8 @@ function SubscriptionsContent() {
           regions: form.regions
             .filter((r) => r.region.trim() || r.currency.trim() || r.price.trim())
             .map((r) => ({
-              region: r.region.trim(),
-              currency: r.currency.trim(),
+              region: r.region.trim().toUpperCase(),
+              currency: r.currency.trim().toUpperCase(),
               price: Number(r.price),
             })),
         });

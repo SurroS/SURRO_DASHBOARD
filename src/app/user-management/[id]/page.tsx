@@ -12,6 +12,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  MessageSquare,
   Phone,
   ShieldCheck,
   Wallet as WalletIcon,
@@ -496,6 +497,7 @@ function UserDetailContent() {
     "approve" | "reject" | "verify" | "lift" | null
   >(null);
   const [rejectMessageOpen, setRejectMessageOpen] = useState(false);
+  const [messageOpen, setMessageOpen] = useState(false);
   const [suspendOpen, setSuspendOpen] = useState(false);
 
   const loadUser = useCallback(async () => {
@@ -633,6 +635,8 @@ function UserDetailContent() {
     : [];
   const canReview =
     hasPermission("user.verify") || hasPermission("approvals.view");
+  const canMessage =
+    hasPermission("ticket.manage") || hasPermission("messaging.access");
   const canVerify = canReview;
   const readiness = user.approvalReadiness;
   const missing = readiness?.missing ?? [];
@@ -675,6 +679,15 @@ function UserDetailContent() {
         skipLabel="Reject without message"
         onBeforeSend={(text) => rejectWithReason(text)}
         onSkip={() => rejectWithReason()}
+        onSent={(id) => router.push(`/tickets?ticket=${id}`)}
+      />
+      <MessageUserDialog
+        open={messageOpen}
+        onOpenChange={setMessageOpen}
+        userId={user.id}
+        userName={getUserName(user)}
+        title={`Message ${getUserName(user)}`}
+        subject="Message from Surro support"
         onSent={(id) => router.push(`/tickets?ticket=${id}`)}
       />
       <SuspendUserDialog
@@ -775,6 +788,12 @@ function UserDetailContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canMessage && (
+            <Button variant="outline" onClick={() => setMessageOpen(true)}>
+              <MessageSquare className="mr-2 h-4 w-4" />
+              Message user
+            </Button>
+          )}
           {!user.isApproved && canReview && (
             <>
               <Button

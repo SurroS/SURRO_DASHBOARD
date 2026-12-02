@@ -176,4 +176,14 @@ describe("route policy (F20)", () => {
       hasRouteAccess("nope" as never, "/dashboard")
     ).toBe(false);
   });
+
+  it("limits resources management to roles that can manage them", () => {
+    expect(hasRouteAccess("general_admin", "/resources")).toBe(true);
+    expect(hasRouteAccess("security_admin", "/resources")).toBe(true);
+    expect(hasRouteAccess("finance_admin", "/resources")).toBe(true);
+    expect(hasRouteAccess("compliance_admin", "/resources")).toBe(true);
+    // Marketing can see resources but is not in ROLE_ROUTES for management.
+    expect(hasRouteAccess("marketing_admin", "/resources")).toBe(true);
+    expect(hasRouteAccess("investor_admin", "/resources")).toBe(false);
+  });
 });

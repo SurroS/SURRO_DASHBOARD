@@ -15,6 +15,7 @@ import {
   Ticket,
   CheckCircle,
   Flag,
+  LibraryBig,
   // Grid3X3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ const allMenuSections = [
         path: "/user-management/flagged-accounts",
       },
       { name: "Subscriptions", icon: CreditCard, path: "/subscriptions" },
+      { name: "Resources", icon: LibraryBig, path: "/resources" },
       { name: "Referrals", icon: Users, path: "/referrals" },
     ],
   },

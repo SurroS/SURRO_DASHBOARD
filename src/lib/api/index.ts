@@ -12,6 +12,8 @@ export { financeService } from "./finance";
 export { campaignService } from "./campaigns";
 export { subscriptionService } from "./subscriptions";
 export { referralService } from "./referrals";
+export { resourceService } from "./resources";
+export type { Resource, ResourcePayload, ResourceType } from "./resources";
 export type { UserSubscription, SubscriptionList, SubscriptionStatusFilter } from "./subscriptions";
 export type { Referral, ReferralStats, ReferralCampaign, ReferralStatus, ReferralUser } from "./referrals";
 export * from "./types";

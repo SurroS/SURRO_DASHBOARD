@@ -29,6 +29,8 @@ export type Permission =
   | "approvals.view"
   | "suspensions.manage"
   | "subscriptions.view"
+  | "resources.view"
+  | "resources.manage"
   | "subscriptions.manage"
   | "referrals.view"
   | "referrals.manage"
@@ -64,6 +66,8 @@ const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
     "bulk.export",
     "subscriptions.view",
     "subscriptions.manage",
+    "resources.view",
+    "resources.manage",
     "reports.generate",
     "cashflow.monitor",
     "accounts.flag",
@@ -85,6 +89,8 @@ const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
     "approvals.view",
     "suspensions.manage",
     "subscriptions.view",
+    "resources.view",
+    "resources.manage",
     "referrals.view",
     "analytics.view",
     "audit.view",
