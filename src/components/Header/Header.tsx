@@ -62,6 +62,34 @@ export default function Header() {
   const unread = notifications.filter((n) => !isNotificationRead(n));
   const recent = notifications.slice(0, 6);
 
+  const handleNotificationClick = async (notification: Notification) => {
+    if (!isNotificationRead(notification)) {
+      try {
+        await notificationService.markAsRead(notification.id);
+        setNotifications((current) =>
+          current.map((item) =>
+            item.id === notification.id ? { ...item, isRead: true, read: true } : item
+          )
+        );
+      } catch {
+        // Navigation should still work if marking the notification fails.
+      }
+    }
+    router.push(notificationTarget(notification));
+  };
+
+  const handleMarkAllRead = async () => {
+    if (unread.length === 0) return;
+    try {
+      await notificationService.markAllAsRead();
+      setNotifications((current) =>
+        current.map((notification) => ({ ...notification, isRead: true, read: true }))
+      );
+    } catch {
+      // Keep the unread badge when the server update fails.
+    }
+  };
+
   const handleLogout = () => {
     logout();
     router.push("/");
@@ -90,8 +118,19 @@ export default function Header() {
               )}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-80">
-            <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+           <DropdownMenuContent align="end" className="w-80">
+            <div className="flex items-center justify-between px-2 py-1.5">
+              <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
+              {unread.length > 0 && (
+                <button
+                  type="button"
+                  className="text-xs text-primary hover:underline"
+                  onClick={() => void handleMarkAllRead()}
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
             <DropdownMenuSeparator />
             {recent.length === 0 ? (
               <div className="px-2 py-3 text-sm text-muted-foreground">
@@ -102,7 +141,7 @@ export default function Header() {
                 <DropdownMenuItem
                   key={n.id}
                   className="flex flex-col items-start gap-0.5"
-                  onClick={() => router.push(notificationTarget(n))}
+                  onClick={() => void handleNotificationClick(n)}
                 >
                   <span className="text-sm font-medium">
                     {isNotificationRead(n) ? n.title : `• ${n.title}`}

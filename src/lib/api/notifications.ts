@@ -91,6 +91,12 @@ export const notificationService = {
   getById: (id: string) =>
     apiClient.get<Notification>(`/notifications/${id}`).then((r) => r.data),
 
+  markAsRead: (id: string) =>
+    apiClient.patch<{ success: boolean }>(`/notifications/${id}/read`).then((r) => r.data),
+
+  markAllAsRead: () =>
+    apiClient.patch<{ success: boolean }>("/notifications/read-all").then((r) => r.data),
+
   /**
    * Personal send (no `role`) returns the created Notification.
    * Broadcast (`role: "ALL" | UserRole`) returns `{ created: number }`.
