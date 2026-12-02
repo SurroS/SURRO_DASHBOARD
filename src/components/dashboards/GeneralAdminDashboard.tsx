@@ -1,49 +1,27 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import PressableRow from "@/components/dashboards/PressableRow";
 import {
   Users,
+  UserPlus,
   BarChart3,
-  Ticket,
   CheckCircle,
   TrendingUp,
   Loader2,
   AlertCircle,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useDashboardStats } from "@/hooks/useAdminUsers";
-
-const recentActivities = [
-  {
-    id: "#ACT001",
-    type: "User Registration",
-    user: "john.smith@email.com",
-    action: "Account Created",
-    timestamp: "2 hours ago",
-    status: "Completed",
-  },
-  {
-    id: "#ACT002",
-    type: "Approval",
-    user: "sarah.j@email.com",
-    action: "Manual Approval Required",
-    timestamp: "4 hours ago",
-    status: "Pending",
-  },
-  {
-    id: "#ACT003",
-    type: "Support",
-    user: "mike.w@email.com",
-    action: "New Support Ticket",
-    timestamp: "6 hours ago",
-    status: "Open",
-  },
-];
+import { useAnalyticsOverview, useActivityFeed } from "@/hooks/useAnalytics";
 
 const getStatusBadgeClass = (status: string) => {
   switch (status.toLowerCase()) {
     case "completed":
+    case "approved":
+    case "active":
+    case "success":
       return "bg-green-100 text-green-800 border-green-200";
     case "pending":
       return "bg-orange-100 text-orange-800 border-orange-200";
@@ -54,8 +32,21 @@ const getStatusBadgeClass = (status: string) => {
   }
 };
 
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
 export default function GeneralAdminDashboard() {
+  const router = useRouter();
   const stats = useDashboardStats();
+  const { overview } = useAnalyticsOverview();
+  const {
+    activities,
+    loading: activitiesLoading,
+    error: activitiesError,
+  } = useActivityFeed(10);
 
   if (stats.loading) {
     return (
@@ -96,7 +87,7 @@ export default function GeneralAdminDashboard() {
               {stats.totalUsers.toLocaleString()}
             </div>
             <p className="text-xs text-muted-foreground">
-              {stats.surrogateCount} surrogates, {stats.intendedParentCount} parents
+              {stats.intendedParentCount} parents, {stats.agentCount} agents
             </p>
           </CardContent>
         </Card>
@@ -147,47 +138,44 @@ export default function GeneralAdminDashboard() {
           <CardHeader>
             <CardTitle>Quick Actions</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <CheckCircle className="h-5 w-5 text-green-600" />
-                <div>
-                  <p className="font-medium">Pending Approvals</p>
-                  <p className="text-sm text-gray-600">
-                    {stats.pendingApprovals} accounts
-                  </p>
-                </div>
+          <CardContent className="space-y-1">
+            <PressableRow onPress={() => router.push("/user-management/approvals")}>
+              <CheckCircle className="h-5 w-5 text-green-600" />
+              <div>
+                <p className="font-medium">Pending Approvals</p>
+                <p className="text-sm text-gray-600">
+                  {stats.pendingApprovals} accounts
+                </p>
               </div>
-              <Button size="sm">Review</Button>
-            </div>
+            </PressableRow>
 
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Users className="h-5 w-5 text-blue-600" />
-                <div>
-                  <p className="font-medium">User Management</p>
-                  <p className="text-sm text-gray-600">
-                    {stats.totalUsers.toLocaleString()} total users
-                  </p>
-                </div>
+            <PressableRow onPress={() => router.push("/user-management")}>
+              <Users className="h-5 w-5 text-blue-600" />
+              <div>
+                <p className="font-medium">User Management</p>
+                <p className="text-sm text-gray-600">
+                  {stats.totalUsers.toLocaleString()} total users
+                </p>
               </div>
-              <Button size="sm" variant="outline">
-                Manage
-              </Button>
-            </div>
+            </PressableRow>
 
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <BarChart3 className="h-5 w-5 text-purple-600" />
-                <div>
-                  <p className="font-medium">Analytics</p>
-                  <p className="text-sm text-gray-600">View system metrics</p>
-                </div>
+            <PressableRow
+              onPress={() => router.push("/employee-management/registration")}
+            >
+              <UserPlus className="h-5 w-5 text-teal-600" />
+              <div>
+                <p className="font-medium">Add Employee</p>
+                <p className="text-sm text-gray-600">Register a new employee</p>
               </div>
-              <Button size="sm" variant="outline">
-                View
-              </Button>
-            </div>
+            </PressableRow>
+
+            <PressableRow onPress={() => router.push("/analytics")}>
+              <BarChart3 className="h-5 w-5 text-purple-600" />
+              <div>
+                <p className="font-medium">Analytics</p>
+                <p className="text-sm text-gray-600">View system metrics</p>
+              </div>
+            </PressableRow>
           </CardContent>
         </Card>
 
@@ -199,13 +187,19 @@ export default function GeneralAdminDashboard() {
             <div className="flex justify-between items-center">
               <span className="text-sm font-medium">System Health</span>
               <Badge className="bg-green-100 text-green-800 border-green-200">
-                Good
+                {overview?.systemHealth ?? "—"}
               </Badge>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-sm font-medium">Surrogates</span>
+              <span className="text-sm font-medium">Clinics</span>
               <span className="text-lg font-bold">
-                {stats.surrogateCount}
+                {overview?.totalClinics ?? "—"}
+              </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-sm font-medium">Open Tickets</span>
+              <span className="text-lg font-bold">
+                {overview?.openTickets ?? "—"}
               </span>
             </div>
             <div className="flex justify-between items-center">
@@ -224,36 +218,51 @@ export default function GeneralAdminDashboard() {
           <CardTitle>Recent System Activities</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="space-y-4">
-            {recentActivities.map((activity, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-3 border rounded-lg"
-              >
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-medium text-sm">{activity.id}</span>
-                    <Badge variant="outline" className="text-xs">
-                      {activity.type}
-                    </Badge>
-                    <Badge
-                      variant="secondary"
-                      className={getStatusBadgeClass(activity.status)}
-                    >
-                      {activity.status}
-                    </Badge>
+          {activitiesLoading ? (
+            <div className="flex items-center justify-center p-8">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              <span className="ml-2 text-muted-foreground text-sm">
+                Loading activities...
+              </span>
+            </div>
+          ) : activitiesError ? (
+            <div className="flex items-center justify-center p-8">
+              <AlertCircle className="h-5 w-5 text-red-500" />
+              <span className="ml-2 text-red-500 text-sm">{activitiesError}</span>
+            </div>
+          ) : activities.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground p-8">
+              No recent activity
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {activities.map((activity) => (
+                <PressableRow
+                  key={activity.id}
+                  className="border"
+                  onPress={() => router.push("/audit-logs")}
+                >
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Badge variant="outline" className="text-xs">
+                        {activity.type.replace(/_/g, " ")}
+                      </Badge>
+                      <Badge
+                        variant="secondary"
+                        className={getStatusBadgeClass(activity.status)}
+                      >
+                        {activity.status}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-gray-600">{activity.user}</p>
+                    <p className="text-xs text-gray-500">
+                      {activity.action} • {formatTimestamp(activity.timestamp)}
+                    </p>
                   </div>
-                  <p className="text-sm text-gray-600">{activity.user}</p>
-                  <p className="text-xs text-gray-500">
-                    {activity.action} • {activity.timestamp}
-                  </p>
-                </div>
-                <Button size="sm" variant="ghost">
-                  View Details
-                </Button>
-              </div>
-            ))}
-          </div>
+                </PressableRow>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

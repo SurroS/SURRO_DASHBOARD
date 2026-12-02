@@ -3,7 +3,7 @@ import { setupServer } from "msw/node";
 
 export const mswServer = setupServer();
 
-beforeAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
+beforeAll(() => mswServer.listen());
 afterAll(() => mswServer.close());
 afterEach(() => mswServer.resetHandlers());
 

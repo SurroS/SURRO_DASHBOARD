@@ -3,60 +3,72 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Shield, Users, UserX, AlertTriangle, UserCheck } from "lucide-react";
+import {
+  Shield,
+  Users,
+  UserX,
+  AlertTriangle,
+  UserCheck,
+  Loader2,
+  AlertCircle,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  useAnalyticsOverview,
+  useModerationStats,
+  useRecentModeration,
+} from "@/hooks/useAnalytics";
 
-const operationsStats = {
-  totalUsers: 1250,
-  activeUsers: 1180,
-  suspendedUsers: 15,
-  flaggedAccounts: 8,
-  totalEmployees: 45,
-  activeEmployees: 42,
-  suspiciousEmployees: 2,
-  systemHealth: "Good",
-};
-
-const recentActivities = [
-  {
-    id: "#ACT001",
-    user: "john.smith@email.com",
-    action: "Account Suspended",
-    reason: "Terms Violation",
-    timestamp: "2 hours ago",
-    status: "Completed",
-  },
-  {
-    id: "#ACT002",
-    user: "sarah.j@email.com",
-    action: "Flagged Account",
-    reason: "Suspicious Activity",
-    timestamp: "4 hours ago",
-    status: "Under Review",
-  },
-  {
-    id: "#ACT003",
-    user: "mike.w@email.com",
-    action: "Employee Flagged",
-    reason: "Unusual Access Pattern",
-    timestamp: "6 hours ago",
-    status: "Investigation",
-  },
-];
-
-const getStatusBadgeClass = (status: string) => {
-  switch (status.toLowerCase()) {
-    case "completed":
-      return "bg-green-100 text-green-800 border-green-200";
-    case "under review":
-      return "bg-orange-100 text-orange-800 border-orange-200";
-    case "investigation":
+const getSeverityBadgeClass = (severity: string) => {
+  switch (severity.toUpperCase()) {
+    case "HIGH":
       return "bg-red-100 text-red-800 border-red-200";
+    case "MEDIUM":
+      return "bg-orange-100 text-orange-800 border-orange-200";
+    case "LOW":
+      return "bg-green-100 text-green-800 border-green-200";
     default:
       return "bg-gray-100 text-gray-800 border-gray-200";
   }
 };
 
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
 export default function OperationsDashboard() {
+  const router = useRouter();
+  const { overview, loading: overviewLoading, error: overviewError } =
+    useAnalyticsOverview();
+  const { stats: modStats } = useModerationStats();
+  const {
+    events,
+    loading: eventsLoading,
+    error: eventsError,
+  } = useRecentModeration(6);
+
+  if (overviewLoading) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <span className="ml-2 text-muted-foreground">Loading dashboard...</span>
+      </div>
+    );
+  }
+
+  if (overviewError || !overview) {
+    return (
+      <div className="flex items-center justify-center p-12">
+        <AlertCircle className="h-6 w-6 text-red-500" />
+        <span className="ml-2 text-red-500">
+          {overviewError ?? "Failed to load dashboard"}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -75,24 +87,25 @@ export default function OperationsDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {operationsStats.totalUsers.toLocaleString()}
+              {overview.totalUsers.toLocaleString()}
             </div>
-            <p className="text-xs text-muted-foreground">+25 new this week</p>
+            <p className="text-xs text-muted-foreground">
+              {overview.userGrowthPercent >= 0 ? "+" : ""}
+              {overview.userGrowthPercent}% growth
+            </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Users</CardTitle>
+            <CardTitle className="text-sm font-medium">Total Employees</CardTitle>
             <UserCheck className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {operationsStats.activeUsers.toLocaleString()}
+              {overview.totalEmployees.toLocaleString()}
             </div>
-            <p className="text-xs text-muted-foreground">
-              94.4% of total users
-            </p>
+            <p className="text-xs text-muted-foreground">On platform</p>
           </CardContent>
         </Card>
 
@@ -105,9 +118,9 @@ export default function OperationsDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {operationsStats.suspendedUsers}
+              {modStats?.suspensions.active ?? "—"}
             </div>
-            <p className="text-xs text-muted-foreground">+2 this week</p>
+            <p className="text-xs text-muted-foreground">Active suspensions</p>
           </CardContent>
         </Card>
 
@@ -118,7 +131,7 @@ export default function OperationsDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-green-600">
-              {operationsStats.systemHealth}
+              {overview.systemHealth}
             </div>
             <p className="text-xs text-muted-foreground">
               All systems operational
@@ -140,24 +153,35 @@ export default function OperationsDashboard() {
                 <div>
                   <p className="font-medium">Total Employees</p>
                   <p className="text-sm text-gray-600">
-                    {operationsStats.totalEmployees} employees
+                    {overview.totalEmployees} employees
                   </p>
                 </div>
               </div>
-              <Button size="sm">Manage</Button>
+              <Button
+                size="sm"
+                onClick={() => router.push("/employee-management")}
+              >
+                Manage
+              </Button>
             </div>
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="h-5 w-5 text-orange-600" />
                 <div>
-                  <p className="font-medium">Suspicious Activity</p>
+                  <p className="font-medium">Flagged Accounts</p>
                   <p className="text-sm text-gray-600">
-                    {operationsStats.suspiciousEmployees} employees flagged
+                    {modStats ? `${modStats.flags.total} accounts` : "—"}
                   </p>
                 </div>
               </div>
-              <Button size="sm" variant="outline">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  router.push("/user-management/flagged-accounts")
+                }
+              >
                 Review
               </Button>
             </div>
@@ -175,11 +199,18 @@ export default function OperationsDashboard() {
                 <div>
                   <p className="font-medium">Flagged Accounts</p>
                   <p className="text-sm text-gray-600">
-                    {operationsStats.flaggedAccounts} accounts
+                    {modStats ? `${modStats.flags.total} accounts` : "—"}
                   </p>
                 </div>
               </div>
-              <Button size="sm">Investigate</Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  router.push("/user-management/flagged-accounts")
+                }
+              >
+                Investigate
+              </Button>
             </div>
 
             <div className="flex items-center justify-between">
@@ -188,11 +219,17 @@ export default function OperationsDashboard() {
                 <div>
                   <p className="font-medium">Suspended Users</p>
                   <p className="text-sm text-gray-600">
-                    {operationsStats.suspendedUsers} users
+                    {modStats
+                      ? `${modStats.suspensions.active} users`
+                      : "—"}
                   </p>
                 </div>
               </div>
-              <Button size="sm" variant="outline">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => router.push("/user-management/suspensions")}
+              >
                 Review
               </Button>
             </div>
@@ -206,33 +243,69 @@ export default function OperationsDashboard() {
           <CardTitle>Recent Security Activities</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="space-y-4">
-            {recentActivities.map((activity, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between p-3 border rounded-lg"
-              >
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-medium text-sm">{activity.id}</span>
-                    <Badge
-                      variant="secondary"
-                      className={getStatusBadgeClass(activity.status)}
-                    >
-                      {activity.status}
-                    </Badge>
+          {eventsLoading ? (
+            <div className="flex items-center justify-center p-8">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              <span className="ml-2 text-muted-foreground text-sm">
+                Loading activities...
+              </span>
+            </div>
+          ) : eventsError ? (
+            <div className="flex items-center justify-center p-8">
+              <AlertCircle className="h-5 w-5 text-red-500" />
+              <span className="ml-2 text-red-500 text-sm">{eventsError}</span>
+            </div>
+          ) : events.length === 0 ? (
+            <p className="text-center text-sm text-muted-foreground p-8">
+              No recent security activity
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {events.map((activity) => (
+                <div
+                  key={`${activity.kind}-${activity.id}`}
+                  className="flex items-center justify-between p-3 border rounded-lg"
+                >
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Badge variant="outline" className="text-xs">
+                        {activity.kind}
+                      </Badge>
+                      <Badge
+                        variant="secondary"
+                        className={getSeverityBadgeClass(activity.severity)}
+                      >
+                        {activity.severity}
+                      </Badge>
+                      <Badge variant="secondary" className="text-xs">
+                        {activity.status.replace(/_/g, " ")}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-gray-600">
+                      {activity.userEmail}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {activity.title} • {activity.detail} •{" "}
+                      {formatTimestamp(activity.date)}
+                    </p>
                   </div>
-                  <p className="text-sm text-gray-600">{activity.user}</p>
-                  <p className="text-xs text-gray-500">
-                    {activity.action} • {activity.reason} • {activity.timestamp}
-                  </p>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      router.push(
+                        activity.kind === "FLAG"
+                          ? "/user-management/flagged-accounts"
+                          : "/user-management/suspensions"
+                      )
+                    }
+                  >
+                    View Details
+                  </Button>
                 </div>
-                <Button size="sm" variant="ghost">
-                  View Details
-                </Button>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

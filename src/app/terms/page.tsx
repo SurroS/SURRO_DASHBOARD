@@ -4,7 +4,7 @@ export default function TermsPage() {
       <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm p-8 md:p-12">
         <h1 className="text-3xl font-bold mb-2">SurroSantara Terms of Use</h1>
         <p className="text-sm text-muted-foreground mb-8">
-          Effective Date: [Insert Date]
+          Effective Date: September 2026
         </p>
 
         <p className="mb-6">

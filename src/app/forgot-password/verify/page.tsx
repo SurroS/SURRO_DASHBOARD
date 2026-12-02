@@ -17,29 +17,38 @@ function VerifyCodeContent() {
   const email = searchParams.get("email") ?? "";
   const router = useRouter();
   const [code, setCode] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const { toast } = useToast();
 
-  const onContinue = async () => {
-    if (code.length < 5) return;
-    setIsLoading(true);
+  // F03: no server call here. The single POST /auth/reset-password on the
+  // next screen is what validates the OTP — a premature reset call with an
+  // empty password is rejected by the server, and resendOtp belongs to the
+  // signup flow. The code is kept in tab-scoped sessionStorage (never in
+  // the URL) until the final reset request.
+  const onContinue = () => {
+    if (code.length !== 6 || !email) return;
     try {
-      await authService.resetPassword({ email, otp: code, newPassword: "" });
-      router.push(`/forgot-password/reset?email=${encodeURIComponent(email)}&otp=${code}`);
+      sessionStorage.setItem(
+        "surro:pwd-reset",
+        JSON.stringify({ email, otp: code })
+      );
     } catch {
-      toast({
-        title: "Verification Failed",
-        description: "Invalid or expired code",
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
+      // Storage unavailable (private mode) — fall back to query param.
+      router.push(
+        `/forgot-password/reset?email=${encodeURIComponent(email)}&otp=${encodeURIComponent(code)}`
+      );
+      return;
     }
+    router.push("/forgot-password/reset");
   };
 
-  const resendOtp = async () => {
+  const resendCode = async () => {
+    if (!email || isResending) return;
+    setIsResending(true);
     try {
-      await authService.resendOtp({ email });
+      // F03: resend via the forgot-password endpoint, not the signup
+      // resend-otp flow.
+      await authService.forgotPassword({ email });
       toast({ title: "Code Resent", description: "Check your email" });
     } catch {
       toast({
@@ -47,6 +56,8 @@ function VerifyCodeContent() {
         description: "Could not resend code",
         variant: "destructive",
       });
+    } finally {
+      setIsResending(false);
     }
   };
 
@@ -68,27 +79,31 @@ function VerifyCodeContent() {
           </div>
 
           <div className="flex w-full justify-center">
-            <InputOTP maxLength={5} value={code} onChange={setCode}>
-              <InputOTPGroup className="gap-6">
+            <InputOTP maxLength={6} value={code} onChange={setCode}>
+              <InputOTPGroup className="gap-4">
                 <InputOTPSlot
                   index={0}
-                  className="w-16 h-16 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                  className="w-14 h-14 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                 />
                 <InputOTPSlot
                   index={1}
-                  className="w-16 h-16 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                  className="w-14 h-14 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                 />
                 <InputOTPSlot
                   index={2}
-                  className="w-16 h-16 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                  className="w-14 h-14 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                 />
                 <InputOTPSlot
                   index={3}
-                  className="w-16 h-16 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                  className="w-14 h-14 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                 />
                 <InputOTPSlot
                   index={4}
-                  className="w-16 h-16 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                  className="w-14 h-14 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                />
+                <InputOTPSlot
+                  index={5}
+                  className="w-14 h-14 rounded-lg border-2 border-gray-300 text-center text-lg font-semibold focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
                 />
               </InputOTPGroup>
             </InputOTP>
@@ -96,20 +111,21 @@ function VerifyCodeContent() {
 
           <Button
             onClick={onContinue}
-            disabled={code.length !== 5 || isLoading}
+            disabled={code.length !== 6 || !email}
             className="w-full h-12 bg-[#080833] hover:bg-[#080833]/90 text-white"
           >
-            {isLoading ? "Verifying..." : "Continue"}
+            Continue
           </Button>
 
           <div className="text-center text-sm">
             Didn&apos;t receive the email?{" "}
             <button
               type="button"
-              onClick={resendOtp}
-              className="font-semibold underline-offset-2 hover:underline"
+              onClick={resendCode}
+              disabled={!email || isResending}
+              className="font-semibold underline-offset-2 hover:underline disabled:opacity-50"
             >
-              Click to resend
+              {isResending ? "Resending..." : "Click to resend"}
             </button>
           </div>
 

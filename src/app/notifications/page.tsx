@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, AlertCircle, Bell, Send, Trash2, Eye, EyeOff } from "lucide-react";
+import { Loader2, AlertCircle, Bell, Send, Trash2, Eye, EyeOff, RotateCw } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -42,7 +42,7 @@ import {
 import ProtectedRoute from "@/components/ProtectedRoute";
 import MainLayout from "@/layouts/MainLayout";
 import { notificationService, isBulkResult, getNotificationMessage, isNotificationRead } from "@/lib/api";
-import type { Notification } from "@/lib/api/notifications";
+import type { AdminNotification } from "@/lib/api/notifications";
 import { useToast } from "@/components/ui/use-toast";
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -56,7 +56,7 @@ function getErrorMessage(err: unknown, fallback: string): string {
 }
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -69,14 +69,15 @@ export default function NotificationsPage() {
   const [sending, setSending] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
   const { toast } = useToast();
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await notificationService.getAll();
-      setNotifications(Array.isArray(data) ? data : []);
+      const page = await notificationService.getAdminHistory({ limit: 100 });
+      setNotifications(Array.isArray(page?.data) ? page.data : []);
     } catch (err: unknown) {
       setError(getErrorMessage(err, "Failed to load notifications"));
     } finally {
@@ -132,7 +133,7 @@ export default function NotificationsPage() {
     const id = pendingDeleteId;
     setDeleting(true);
     try {
-      await notificationService.delete(id);
+      await notificationService.deleteAdmin(id);
       setNotifications((prev) => prev.filter((n) => n.id !== id));
       setPendingDeleteId(null);
       toast({ title: "Notification deleted" });
@@ -144,6 +145,23 @@ export default function NotificationsPage() {
       });
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleResend = async (id: string) => {
+    if (resendingId) return;
+    setResendingId(id);
+    try {
+      await notificationService.resendAdmin(id);
+      toast({ title: "Notification resent" });
+    } catch (err: unknown) {
+      toast({
+        title: "Failed to resend notification",
+        description: getErrorMessage(err, "Failed to resend notification"),
+        variant: "destructive",
+      });
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -229,9 +247,10 @@ export default function NotificationsPage() {
                       <TableHead className="w-12"></TableHead>
                       <TableHead>Title</TableHead>
                       <TableHead>Message</TableHead>
+                      <TableHead>Recipient</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead className="w-12"></TableHead>
+                      <TableHead className="w-24"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -255,6 +274,9 @@ export default function NotificationsPage() {
                         <TableCell className="max-w-xs truncate">
                           {getNotificationMessage(notification)}
                         </TableCell>
+                        <TableCell className="max-w-[200px] truncate">
+                          {notification.user?.email || notification.userId}
+                        </TableCell>
                         <TableCell>
                           {new Date(notification.createdAt).toLocaleDateString()}
                         </TableCell>
@@ -271,14 +293,29 @@ export default function NotificationsPage() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setPendingDeleteId(notification.id)}
-                            aria-label={`Delete ${notification.title}`}
-                          >
-                            <Trash2 className="h-4 w-4 text-red-500" />
-                          </Button>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleResend(notification.id)}
+                              disabled={resendingId !== null}
+                              aria-label={`Resend ${notification.title}`}
+                            >
+                              {resendingId === notification.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <RotateCw className="h-4 w-4 text-blue-500" />
+                              )}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setPendingDeleteId(notification.id)}
+                              aria-label={`Delete ${notification.title}`}
+                            >
+                              <Trash2 className="h-4 w-4 text-red-500" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                       );

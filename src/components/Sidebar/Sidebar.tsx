@@ -15,6 +15,7 @@ import {
   Ticket,
   CheckCircle,
   Flag,
+  LibraryBig,
   // Grid3X3,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ const allMenuSections = [
   {
     title: "MAIN MENU",
     items: [
-      { name: "Dashboard", icon: LayoutDashboard, path: "/dashboard" },
+      { name: "Overview", icon: LayoutDashboard, path: "/dashboard" },
       { name: "Analytics", icon: BarChart3, path: "/analytics" },
       { name: "Audit logs", icon: FileText, path: "/audit-logs" },
     ],
@@ -50,6 +51,7 @@ const allMenuSections = [
         path: "/user-management/flagged-accounts",
       },
       { name: "Subscriptions", icon: CreditCard, path: "/subscriptions" },
+      { name: "Resources", icon: LibraryBig, path: "/resources" },
       { name: "Referrals", icon: Users, path: "/referrals" },
     ],
   },
@@ -72,9 +74,11 @@ const allMenuSections = [
   {
     title: "ROLES",
     items: [
-      { name: "HR", icon: User, path: "/hr" },
+      // F24: HR (/hr) and Agent (/agent) are granted to no role in
+      // ROLE_ROUTES, so they are omitted here instead of linking to pages
+      // that only render Access Denied. Marketer stays: marketing_admin is
+      // explicitly granted /marketer (currently an unavailable placeholder).
       { name: "Marketer", icon: BarChart3, path: "/marketer" },
-      { name: "Agent", icon: User, path: "/agent" },
     ],
   },
   {

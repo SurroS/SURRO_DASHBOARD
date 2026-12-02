@@ -6,6 +6,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/user-management",
     "/user-management/approvals",
     "/user-management/flagged-accounts",
+    "/resources",
     "/tickets",
     "/notifications",
   ],
@@ -13,6 +14,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/dashboard",
     "/user-management",
     "/subscriptions",
+    "/resources",
     "/user-management/flagged-accounts",
     "/tickets",
     "/notifications",
@@ -21,6 +23,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/dashboard",
     "/user-management",
     "/subscriptions",
+    "/resources",
     "/user-management/flagged-accounts",
     "/employee-management",
     "/employee-management/registration",
@@ -32,6 +35,7 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
   marketing_admin: [
     "/dashboard",
     "/marketer",
+    "/resources",
     "/tickets",
     "/notifications",
     "/settings",
@@ -41,7 +45,11 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/user-management",
     "/user-management/approvals",
     "/user-management/suspensions",
+    "/employee-management",
+    "/employee-management/registration",
+    "/employee-management/log-history",
     "/subscriptions",
+    "/resources",
     "/referrals",
     "/tickets",
     "/analytics",
@@ -54,16 +62,22 @@ export const ROLE_ROUTES: Record<AdminRole, string[]> = {
     "/dashboard",
     "/user-management",
     "/user-management/approvals",
+    "/resources",
     "/notifications",
   ],
   investor_admin: ["/dashboard", "/analytics", "/notifications"],
 };
 
 /**
- * Check if a user role has access to a specific route
+ * Check if a user role has access to a specific route.
+ *
+ * F20: exact-match policy. A parent entry (e.g. "/user-management") does NOT
+ * grant its children (e.g. "/user-management/suspensions") — every sensitive
+ * child must be listed explicitly in ROLE_ROUTES, otherwise direct links to
+ * forbidden children would succeed. Unknown roles are denied.
  */
 export function hasRouteAccess(
-  userRole: AdminRole | null,
+  userRole: AdminRole | null | undefined,
   route: string
 ): boolean {
   if (!userRole) return false;
@@ -74,26 +88,35 @@ export function hasRouteAccess(
   // Super admin has access to all routes
   if (allowedRoutes.includes("*")) return true;
 
-  // Check if the exact route is allowed
-  if (allowedRoutes.includes(route)) return true;
+  const normalized =
+    route.length > 1 && route.endsWith("/") ? route.slice(0, -1) : route;
 
-  // Check if any parent route is allowed (for nested routes)
-  const pathSegments = route.split("/").filter(Boolean);
-  for (let i = pathSegments.length; i > 0; i--) {
-    const parentRoute = "/" + pathSegments.slice(0, i).join("/");
-    if (allowedRoutes.includes(parentRoute)) return true;
+  // Global search is available to every authenticated admin. It only
+  // surfaces modules the role can actually open.
+  if (normalized === "/search") return true;
+
+  // User detail pages are read-only extensions of the user-management
+  // list. Do not let this open the explicit child pages (approvals,
+  // suspensions, flagged accounts) for roles that lack them.
+  if (
+    allowedRoutes.includes("/user-management") &&
+    /^\/user-management\/(?!approvals$|suspensions$|flagged-accounts$)[^/]+$/.test(
+      normalized
+    )
+  ) {
+    return true;
   }
 
-  return false;
+  return allowedRoutes.includes(normalized);
 }
 
 /**
  * Get all accessible routes for a user role
  */
-export function getAccessibleRoutes(userRole: AdminRole | null): string[] {
+export function getAccessibleRoutes(userRole: AdminRole | null | undefined): string[] {
   if (!userRole) return [];
-
   const allowedRoutes = ROLE_ROUTES[userRole];
+  if (!allowedRoutes) return [];
 
   // Super admin has access to all routes
   if (allowedRoutes.includes("*")) return ["*"];

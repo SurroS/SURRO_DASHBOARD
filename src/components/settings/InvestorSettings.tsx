@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Loader2, AlertCircle } from "lucide-react";
+import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/lib/auth";
+import { authService } from "@/lib/api/auth";
+import { notificationService } from "@/lib/api/notifications";
 import {
   Dialog,
   DialogContent,
@@ -16,18 +20,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+function getInvestorSettingsError(err: unknown, fallback: string): string {
+  if (err && typeof err === "object" && "response" in err) {
+    const message = (err as { response?: { data?: { message?: unknown } } })
+      .response?.data?.message;
+    if (typeof message === "string" && message.trim()) return message;
+    if (Array.isArray(message) && message.length > 0)
+      return message.join(", ");
+  }
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return fallback;
+}
+
+const DISPLAY_PREFS_KEY = "surro:investor-display-prefs";
+
 export default function InvestorSettings() {
   const router = useRouter();
+  const { toast } = useToast();
+  // F24: identity and logout come from the verified session — never
+  // hardcoded sample values or hand-rolled storage clearing.
+  const { user, logout } = useAuth();
   const [showPassword, setShowPassword] = useState({
     current: false,
     new: false,
     confirm: false,
-  });
-
-  const [profileData, setProfileData] = useState({
-    fullname: "John Doe",
-    email: "johndoe@example.com",
-    phone: "+1 234 567 8900",
   });
 
   const [securityData, setSecurityData] = useState({
@@ -35,28 +51,77 @@ export default function InvestorSettings() {
     newPassword: "",
     confirmPassword: "",
   });
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const [notifications, setNotifications] = useState({
-    email: true,
-    push: true,
-    weeklyReports: true,
+    email: false,
+    push: false,
+    sms: false,
   });
+  const [notifLoading, setNotifLoading] = useState(true);
+  const [notifSaving, setNotifSaving] = useState(false);
+  const [notifError, setNotifError] = useState<string | null>(null);
 
+  // Display prefs are device-local (no server field exists for them).
   const [display, setDisplay] = useState({
     compactView: false,
     animatedCharts: true,
   });
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [showDiscardModal, setShowDiscardModal] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DISPLAY_PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<typeof display>;
+        setDisplay((prev) => ({
+          compactView:
+            typeof parsed.compactView === "boolean"
+              ? parsed.compactView
+              : prev.compactView,
+          animatedCharts:
+            typeof parsed.animatedCharts === "boolean"
+              ? parsed.animatedCharts
+              : prev.animatedCharts,
+        }));
+      }
+    } catch {
+      // Corrupt local value — keep defaults.
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setNotifLoading(true);
+      setNotifError(null);
+      try {
+        const prefs = await notificationService.getPreferences();
+        if (!cancelled) {
+          setNotifications({
+            email: prefs.emailNotification,
+            push: prefs.pushNotification,
+            sms: prefs.smsNotification,
+          });
+        }
+      } catch (err: unknown) {
+        if (!cancelled)
+          setNotifError(
+            getInvestorSettingsError(err, "Could not load notification preferences.")
+          );
+      } finally {
+        if (!cancelled) setNotifLoading(false);
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleLogout = () => {
-    // Clear any stored authentication data
-    localStorage.removeItem("authToken");
-    localStorage.removeItem("userRole");
-    localStorage.removeItem("userData");
-
-    // Redirect to login page
+    logout();
     router.push("/login");
   };
 
@@ -67,13 +132,6 @@ export default function InvestorSettings() {
     }));
   };
 
-  const handleProfileChange = (field: string, value: string) => {
-    setProfileData((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
-  };
-
   const handleSecurityChange = (field: string, value: string) => {
     setSecurityData((prev) => ({
       ...prev,
@@ -81,18 +139,80 @@ export default function InvestorSettings() {
     }));
   };
 
-  const handleNotificationChange = (field: keyof typeof notifications) => {
-    setNotifications((prev) => ({
-      ...prev,
-      [field]: !prev[field],
-    }));
+  const handleDisplayChange = (field: keyof typeof display) => {
+    setDisplay((prev) => {
+      const next = { ...prev, [field]: !prev[field] };
+      try {
+        localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // Private mode — state still applies for this session.
+      }
+      return next;
+    });
   };
 
-  const handleDisplayChange = (field: keyof typeof display) => {
-    setDisplay((prev) => ({
-      ...prev,
-      [field]: !prev[field],
-    }));
+  const handleChangePassword = async () => {
+    if (securityData.newPassword !== securityData.confirmPassword) {
+      toast({
+        title: "Error",
+        description: "New passwords do not match",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (securityData.newPassword.length < 8) {
+      toast({
+        title: "Error",
+        description: "New password must be at least 8 characters",
+        variant: "destructive",
+      });
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await authService.changePassword({
+        currentPassword: securityData.currentPassword,
+        newPassword: securityData.newPassword,
+      });
+      setSecurityData({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      toast({ title: "Password changed" });
+    } catch (err: unknown) {
+      toast({
+        title: "Password change failed",
+        description: getInvestorSettingsError(err, "Could not change your password."),
+        variant: "destructive",
+      });
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
+  const handleSaveNotifications = async () => {
+    setNotifSaving(true);
+    try {
+      const updated = await notificationService.updatePreferences({
+        emailNotification: notifications.email,
+        smsNotification: notifications.sms,
+        pushNotification: notifications.push,
+      });
+      setNotifications({
+        email: updated.emailNotification,
+        push: updated.pushNotification,
+        sms: updated.smsNotification,
+      });
+      toast({ title: "Notifications saved" });
+    } catch (err: unknown) {
+      toast({
+        title: "Save failed",
+        description: getInvestorSettingsError(
+          err,
+          "Could not save notifications. Nothing was changed."
+        ),
+        variant: "destructive",
+      });
+    } finally {
+      setNotifSaving(false);
+    }
   };
 
   return (
@@ -210,54 +330,48 @@ export default function InvestorSettings() {
               </div>
             </div>
 
-            <Button className="w-full bg-blue-900 hover:bg-blue-800">
-              Label
+            <Button
+              className="w-full bg-blue-900 hover:bg-blue-800"
+              onClick={handleChangePassword}
+              disabled={changingPassword}
+            >
+              {changingPassword ? "Changing password..." : "Change password"}
             </Button>
           </CardContent>
         </Card>
 
-        {/* Profile Card */}
+        {/* Profile Card — read-only session identity. There is no profile
+            update endpoint, so editable fields that pretend to persist are
+            removed rather than faked. */}
         <Card className="shadow-sm">
           <CardHeader>
             <CardTitle className="text-blue-900">Profile</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Full Name */}
             <div className="space-y-2">
               <Label htmlFor="fullname">Fullname</Label>
-              <Input
-                id="fullname"
-                value={profileData.fullname}
-                onChange={(e) =>
-                  handleProfileChange("fullname", e.target.value)
-                }
-              />
+              <Input id="fullname" value={user?.name || "—"} disabled readOnly />
             </div>
 
-            {/* Email */}
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
                 type="email"
-                value={profileData.email}
-                onChange={(e) => handleProfileChange("email", e.target.value)}
+                value={user?.email || "—"}
+                disabled
+                readOnly
               />
             </div>
 
-            {/* Phone Number */}
             <div className="space-y-2">
-              <Label htmlFor="phone">Phone number</Label>
-              <Input
-                id="phone"
-                value={profileData.phone}
-                onChange={(e) => handleProfileChange("phone", e.target.value)}
-              />
+              <Label htmlFor="role">Role</Label>
+              <Input id="role" value={user?.role || "—"} disabled readOnly />
             </div>
 
-            <Button className="w-full bg-blue-900 hover:bg-blue-800">
-              Label
-            </Button>
+            <p className="text-xs text-muted-foreground">
+              To update your profile, contact support.
+            </p>
           </CardContent>
         </Card>
 
@@ -267,60 +381,80 @@ export default function InvestorSettings() {
             <CardTitle className="text-blue-900">Notifications</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            {/* Email Notifications */}
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <p className="font-medium text-gray-900">Email notifications</p>
-                <p className="text-sm text-gray-600">
-                  Receive updates via email
-                </p>
+            {notifLoading ? (
+              <div className="flex items-center text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin mr-2" /> Loading...
               </div>
-              <Switch
-                checked={notifications.email}
-                onCheckedChange={() => handleNotificationChange("email")}
-                className="data-[state=checked]:bg-blue-900"
-              />
-            </div>
-
-            {/* Push Notifications */}
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <p className="font-medium text-gray-900">Push notifications</p>
-                <p className="text-sm text-gray-600">
-                  Receive instant notifications
-                </p>
+            ) : notifError ? (
+              <div className="flex items-center text-sm text-red-600">
+                <AlertCircle className="h-4 w-4 mr-2" /> {notifError}
               </div>
-              <Switch
-                checked={notifications.push}
-                onCheckedChange={() => handleNotificationChange("push")}
-                className="data-[state=checked]:bg-blue-900"
-              />
-            </div>
+            ) : (
+              <>
+                {/* Email Notifications */}
+                <div className="flex items-center justify-between">
+                  <div className="flex-1">
+                    <p className="font-medium text-gray-900">Email notifications</p>
+                    <p className="text-sm text-gray-600">
+                      Receive updates via email
+                    </p>
+                  </div>
+                  <Switch
+                    checked={notifications.email}
+                    onCheckedChange={() =>
+                      setNotifications((p) => ({ ...p, email: !p.email }))
+                    }
+                    className="data-[state=checked]:bg-blue-900"
+                  />
+                </div>
 
-            {/* Weekly Reports */}
-            <div className="flex items-center justify-between">
-              <div className="flex-1">
-                <p className="font-medium text-gray-900">Weekly Reports</p>
-                <p className="text-sm text-gray-600">
-                  Get weekly performance summaries
-                </p>
-              </div>
-              <Switch
-                checked={notifications.weeklyReports}
-                onCheckedChange={() =>
-                  handleNotificationChange("weeklyReports")
-                }
-                className="data-[state=checked]:bg-blue-900"
-              />
-            </div>
+                {/* Push Notifications */}
+                <div className="flex items-center justify-between">
+                  <div className="flex-1">
+                    <p className="font-medium text-gray-900">Push notifications</p>
+                    <p className="text-sm text-gray-600">
+                      Receive instant notifications
+                    </p>
+                  </div>
+                  <Switch
+                    checked={notifications.push}
+                    onCheckedChange={() =>
+                      setNotifications((p) => ({ ...p, push: !p.push }))
+                    }
+                    className="data-[state=checked]:bg-blue-900"
+                  />
+                </div>
 
-            <Button className="w-full bg-blue-900 hover:bg-blue-800">
-              Label
-            </Button>
+                {/* SMS Notifications */}
+                <div className="flex items-center justify-between">
+                  <div className="flex-1">
+                    <p className="font-medium text-gray-900">SMS notifications</p>
+                    <p className="text-sm text-gray-600">
+                      Receive updates via SMS
+                    </p>
+                  </div>
+                  <Switch
+                    checked={notifications.sms}
+                    onCheckedChange={() =>
+                      setNotifications((p) => ({ ...p, sms: !p.sms }))
+                    }
+                    className="data-[state=checked]:bg-blue-900"
+                  />
+                </div>
+
+                <Button
+                  className="w-full bg-blue-900 hover:bg-blue-800"
+                  onClick={handleSaveNotifications}
+                  disabled={notifSaving}
+                >
+                  {notifSaving ? "Saving..." : "Save notifications"}
+                </Button>
+              </>
+            )}
           </CardContent>
         </Card>
 
-        {/* Display Card */}
+        {/* Display Card — device-local only; no server field exists. */}
         <Card className="shadow-sm">
           <CardHeader>
             <CardTitle className="text-blue-900">Display</CardTitle>
@@ -354,25 +488,11 @@ export default function InvestorSettings() {
               />
             </div>
 
-            <Button className="w-full bg-blue-900 hover:bg-blue-800">
-              Label
-            </Button>
+            <p className="text-xs text-muted-foreground">
+              Display choices apply to this device only.
+            </p>
           </CardContent>
         </Card>
-      </div>
-
-      {/* Bottom Action Buttons */}
-      <div className="flex justify-center space-x-4">
-        <Button className="bg-blue-900 hover:bg-blue-800 px-8">
-          Save changes
-        </Button>
-        <Button
-          variant="destructive"
-          className="bg-red-600 hover:bg-red-700 px-8"
-          onClick={() => setShowDiscardModal(true)}
-        >
-          Discard changes
-        </Button>
       </div>
 
       {/* Logout Confirmation Modal */}
@@ -400,37 +520,6 @@ export default function InvestorSettings() {
               }}
             >
               Logout
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Discard Changes Confirmation Modal */}
-      <Dialog open={showDiscardModal} onOpenChange={setShowDiscardModal}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-center text-gray-900">
-              Discard changes and go back to dashboard?
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex justify-center space-x-4 pt-4">
-            <Button
-              variant="outline"
-              onClick={() => setShowDiscardModal(false)}
-              className="bg-blue-900 text-white hover:bg-blue-800"
-            >
-              Keep editing
-            </Button>
-            <Button
-              variant="destructive"
-              className="bg-red-600 hover:bg-red-700"
-              onClick={() => {
-                setShowDiscardModal(false);
-                // Navigate back to dashboard or reset form
-                window.location.href = "/dashboard";
-              }}
-            >
-              Discard changes
             </Button>
           </div>
         </DialogContent>

@@ -1,5 +1,8 @@
+"use client";
+
 import { KPIData } from "@/utils/mockData";
 import { X, Download, Share2 } from "lucide-react";
+import { useToast } from "@/components/ui/use-toast";
 
 interface DetailModalProps {
   data: KPIData;
@@ -7,8 +10,55 @@ interface DetailModalProps {
 }
 
 export default function DetailModal({ data, onClose }: DetailModalProps) {
-  const handleExport = (format: string) => {
-    alert(`Exporting ${data.title} data as ${format}`);
+  const { toast } = useToast();
+
+  // T2: real client-side CSV export of the displayed breakdown — no
+  // alert(), no fake success. PDF/Share have no backing implementation, so
+  // they say so instead of pretending to work.
+  const handleExportCsv = () => {
+    try {
+      const rows: string[][] = [["Category", "Value", "Percentage"]];
+      const breakdown = data.breakdown ?? [];
+      const total = breakdown.reduce((sum, i) => sum + i.value, 0);
+      if (breakdown.length === 0) {
+        rows.push([data.title, String(data.value), `${data.change}%`]);
+      } else {
+        for (const item of breakdown) {
+          const percentage =
+            total > 0 ? ((item.value / total) * 100).toFixed(1) : "0.0";
+          rows.push([item.label, String(item.value), `${percentage}%`]);
+        }
+      }
+      const csv = rows
+        .map((r) =>
+          r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
+        )
+        .join("\r\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const filename = `${data.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast({ title: "Exported", description: `${filename} downloaded.` });
+    } catch {
+      toast({
+        title: "Export failed",
+        description: "Could not export this data. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleUnavailable = (feature: string) => {
+    toast({
+      title: `${feature} unavailable`,
+      description: `Only CSV export is supported in this view.`,
+    });
   };
 
   return (
@@ -104,19 +154,19 @@ export default function DetailModal({ data, onClose }: DetailModalProps) {
 
           <div className="flex space-x-3">
             <button
-              onClick={() => handleExport("CSV")}
+              onClick={handleExportCsv}
               className="flex-1 flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
               <Download className="w-4 h-4 mr-2" />
               Export CSV
             </button>
             <button
-              onClick={() => handleExport("PDF")}
+              onClick={() => handleUnavailable("PDF export")}
               className="flex-1 flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
               <Download className="w-4 h-4 mr-2" />
               Export PDF
             </button>
             <button
-              onClick={() => alert("Share functionality")}
+              onClick={() => handleUnavailable("Share")}
               className="flex items-center justify-center px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
               <Share2 className="w-4 h-4 mr-2" />
               Share

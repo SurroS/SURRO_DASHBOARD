@@ -6,37 +6,40 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
-import { authService } from "@/lib/api/auth";
+import { getAuthErrorMessage, useAuth } from "@/lib/auth";
 import AuthLayout from "@/components/AuthLayout";
+import { Loader2 } from "lucide-react";
 
 export default function SignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
+  const { adminRegister } = useAuth();
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!fullName || !email || !password || !confirmPassword || !inviteCode) {
+    if (!fullName || !email || !password || !confirmPassword) {
+      const msg = "Please fill in all fields";
       toast({
         title: "Error",
-        description: "Please fill in all fields",
+        description: msg,
         variant: "destructive",
       });
       return;
     }
 
     if (password !== confirmPassword) {
+      const msg = "Passwords do not match";
       toast({
         title: "Error",
-        description: "Passwords do not match",
+        description: msg,
         variant: "destructive",
       });
       return;
@@ -44,18 +47,18 @@ export default function SignupPage() {
 
     setIsLoading(true);
     try {
-      await authService.adminRegister({ email, password, inviteCode });
+      const success = await adminRegister(email, password);
+      if (!success) {
+        throw new Error("Registration failed");
+      }
       toast({
         title: "Account Created",
         description: "Welcome to Surro!",
       });
-      router.push("/dashboard");
+      // Brief delay so success feedback is perceivable before navigating.
+      setTimeout(() => router.push("/dashboard"), 600);
     } catch (err: unknown) {
-      const msg =
-        err && typeof err === "object" && "response" in err
-          ? (err as { response: { data: { message: string } } }).response?.data
-              ?.message || "Registration failed"
-          : "Registration failed";
+      const msg = getAuthErrorMessage(err, "Registration failed");
       toast({
         title: "Signup Failed",
         description: msg,
@@ -145,25 +148,19 @@ export default function SignupPage() {
           </div>
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="inviteCode">Admin Invite Code</Label>
-          <Input
-            id="inviteCode"
-            type="text"
-            placeholder="Enter your invite code"
-            value={inviteCode}
-            onChange={(e) => setInviteCode(e.target.value)}
-            className="h-12"
-            required
-          />
-        </div>
-
         <Button
           type="submit"
           className="w-full h-12 bg-[#1a365d] hover:bg-[#1a365d]/90 text-white"
           disabled={isLoading}
         >
-          {isLoading ? "Creating account..." : "Sign up"}
+          {isLoading ? (
+            <span className="flex items-center justify-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Creating account...
+            </span>
+          ) : (
+            "Sign up"
+          )}
         </Button>
       </form>
     </AuthLayout>

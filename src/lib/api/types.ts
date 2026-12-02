@@ -2,6 +2,7 @@ export enum UserRole {
   SURROGATE = "SURROGATE",
   INTENDED_PARENT = "INTENDED_PARENT",
   AGENT = "AGENT",
+  LAWYER = "LAWYER",
   ADMIN = "ADMIN",
   CLINIC = "CLINIC",
 }
@@ -29,6 +30,11 @@ export interface User {
   address?: string | null;
   isVerified: boolean;
   isApproved: boolean;
+  rejectionReason?: string | null;
+  isSuspended?: boolean;
+  suspendedUntil?: string | null;
+  suspensionReason?: string | null;
+  approvalReadiness?: ApprovalReadiness;
   isOnline?: boolean;
   lastSeen?: string | null;
   profilePictureUrl?: string | null;
@@ -40,13 +46,31 @@ export interface User {
   intendedParentProfile?: IntendedParentProfile | null;
   agentProfile?: AgentProfile | null;
   kycDocuments?: KycDocument[];
+  galleryImages?: GalleryImage[];
+  GalleryImage?: GalleryImage[];
+  // Server returns the wallet relation capitalised; keep both for compatibility.
+  Wallet?: Wallet | null;
   wallet?: Wallet | null;
+}
+
+export interface ApprovalCheck {
+  key: "email" | "phone" | "name" | "kyc";
+  label: string;
+  met: boolean;
+  hint: string;
+}
+
+export interface ApprovalReadiness {
+  ready: boolean;
+  checks: ApprovalCheck[];
+  missing: ApprovalCheck[];
 }
 
 export type KycStatus = "NOT_STARTED" | "PENDING" | "APPROVED" | "REJECTED";
 
 export interface SurrogateProfile {
   id: string;
+  userId?: string;
   firstName?: string | null;
   lastName?: string | null;
   userName?: string | null;
@@ -56,51 +80,96 @@ export interface SurrogateProfile {
   maritalStatus?: string | null;
   height?: string | null;
   weight?: string | null;
+  profilePicture?: string | null;
+  numberOfChildren?: number | null;
+  countryOfResidence?: string | null;
+  stateOfResidence?: string | null;
+  stateOfOrigin?: string | null;
+  lga?: string | null;
+  address?: string | null;
+  zipCode?: string | null;
   phone1?: string | null;
   phone2?: string | null;
+  emergencyContactPhone?: string | null;
+  emergencyContactRelation?: string | null;
+  facebookProfile?: string | null;
+  instagramProfile?: string | null;
+  twitterProfile?: string | null;
+  threadsProfile?: string | null;
   isAvailable: boolean;
-  hasVerificationBadge: boolean;
+  availabilityStatus?: string | null;
+  bookedByAgentId?: string | null;
+  termsAcceptedAt?: string | null;
+  hasBeenSurrogate?: boolean | null;
+  previousPregnancyType?: string | null;
   compensationAmount?: number | null;
+  compensationNegotiable?: boolean | null;
+  experienceNotes?: string | null;
+  enjoymentNotes?: string | null;
   experienceLevel?: string | null;
-  medical?: Medical | null;
+  isSubmitted?: boolean;
+  isApproved?: boolean;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  hasVerificationBadge: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  // Server relation is named `Medical`; `medical` kept for older payloads.
+  Medical?: Medical[] | null;
+  medical?: Medical | Medical[] | null;
 }
 
 export interface Medical {
+  id?: string;
+  surrogateProfileId?: string;
   genotype?: string | null;
   bloodGroup?: string | null;
-  pregnant?: boolean | null;
+  pregnant?: string | boolean | null;
   children?: number | null;
-  caesarean?: boolean | null;
+  caesarean?: string | boolean | null;
   numberOfCs?: number | null;
-  hasAllergies?: boolean | null;
+  hasAllergies?: string | boolean | null;
   allergies?: string | null;
-  hasChronicIllness?: boolean | null;
+  hasChronicIllness?: string | boolean | null;
   chronicIllnesses?: string[];
-  takesMedication?: boolean | null;
+  otherChronicIllness?: string | null;
+  takesMedication?: string | boolean | null;
   medications?: string | null;
-  hadSurgery?: boolean | null;
+  hadSurgery?: string | boolean | null;
   surgeries?: string | null;
-  hasDisability?: boolean | null;
+  hasDisability?: string | boolean | null;
   disabilities?: string | null;
-  hadMiscarriage?: boolean | null;
+  hadMiscarriage?: string | boolean | null;
   numberOfMiscarriages?: number | null;
   medicalReport?: string | null;
   endometriumUploadUrl?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface IntendedParentProfile {
   id: string;
+  userId?: string;
   fullName?: string | null;
   userName?: string | null;
   profilePicture?: string | null;
   countryOfResidence?: string | null;
-  yearsOfTrying?: string | null;
+  yearsOfTrying?: number | string | null;
   about?: string | null;
   languagesSpoken?: string[];
+  referralCode?: string | null;
+  termsAcceptedAt?: string | null;
+  isSubmitted?: boolean;
+  isApproved?: boolean;
+  submittedAt?: string | null;
+  approvedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AgentProfile {
   id: string;
+  userId?: string;
   userName?: string | null;
   fullName?: string | null;
   dateOfBirth?: string | null;
@@ -111,8 +180,8 @@ export interface AgentProfile {
   about?: string | null;
   isAvailable: boolean;
   contactLocked: boolean;
-  compensation?: number | null;
-  negotiable?: boolean | null;
+  compensation?: string | number | null;
+  negotiable?: string | boolean | null;
   phone1?: string | null;
   phone2?: string | null;
   emergencyPhone?: string | null;
@@ -123,7 +192,14 @@ export interface AgentProfile {
   languages: string[];
   services: string[];
   certifications?: Record<string, unknown> | null;
+  additionalDetails?: Record<string, unknown> | null;
   performance?: Record<string, unknown> | null;
+  facebookProfile?: string | null;
+  instagramProfile?: string | null;
+  twitterProfile?: string | null;
+  threadsProfile?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface KycDocument {
@@ -135,6 +211,13 @@ export interface KycDocument {
   type: string;
   userId: string;
   isApproved: boolean;
+  createdAt: string;
+}
+
+export interface GalleryImage {
+  id: string;
+  url: string;
+  userId: string;
   createdAt: string;
 }
 

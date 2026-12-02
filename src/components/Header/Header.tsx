@@ -2,9 +2,9 @@
 
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Search, Bell, ChevronDown } from "lucide-react";
+import { Bell, ChevronDown } from "lucide-react";
+import GlobalSearch from "@/components/Header/GlobalSearch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,23 +13,82 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  getNotificationMessage,
+  isNotificationRead,
+  notificationService,
+  type Notification,
+} from "@/lib/api/notifications";
+import { subscribeRealtime } from "@/lib/realtime";
+
+function notificationTarget(n: Notification): string {
+  const data = (n.data ?? {}) as Record<string, unknown>;
+  if (data.kind === "report" || data.kind === "moderation") {
+    return "/user-management/flagged-accounts";
+  }
+  if (typeof data.ticketId === "string") {
+    return `/tickets?ticket=${data.ticketId}`;
+  }
+  return "/notifications";
+}
 
 export default function Header() {
   const { user, logout } = useAuth();
   const router = useRouter();
-  const [notificationCount, setNotificationCount] = useState<number>(0);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
 
-  useEffect(() => {
+  const loadNotifications = useCallback(async () => {
     try {
-      const stored = localStorage.getItem("notificationCount");
-      const parsed = stored ? parseInt(stored, 10) : 0;
-      setNotificationCount(Number.isFinite(parsed) ? parsed : 0);
+      const all = await notificationService.getAll();
+      setNotifications(Array.isArray(all) ? all : []);
     } catch {
-      setNotificationCount(0);
+      // Notifications are best-effort; the bell simply stays empty.
     }
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    void loadNotifications();
+    return subscribeRealtime(
+      ["notification", "report_update", "moderation_update", "ticket_update"],
+      () => {
+        void loadNotifications();
+      }
+    );
+  }, [user, loadNotifications]);
+
+  const unread = notifications.filter((n) => !isNotificationRead(n));
+  const recent = notifications.slice(0, 6);
+
+  const handleNotificationClick = async (notification: Notification) => {
+    if (!isNotificationRead(notification)) {
+      try {
+        await notificationService.markAsRead(notification.id);
+        setNotifications((current) =>
+          current.map((item) =>
+            item.id === notification.id ? { ...item, isRead: true, read: true } : item
+          )
+        );
+      } catch {
+        // Navigation should still work if marking the notification fails.
+      }
+    }
+    router.push(notificationTarget(notification));
+  };
+
+  const handleMarkAllRead = async () => {
+    if (unread.length === 0) return;
+    try {
+      await notificationService.markAllAsRead();
+      setNotifications((current) =>
+        current.map((notification) => ({ ...notification, isRead: true, read: true }))
+      );
+    } catch {
+      // Keep the unread badge when the server update fails.
+    }
+  };
 
   const handleLogout = () => {
     logout();
@@ -39,21 +98,66 @@ export default function Header() {
   return (
     <header className="h-16 bg-card flex items-center justify-between px-6">
       <div className="flex-1 max-w-md">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Search..." className="pl-10 bg-background" />
-        </div>
+        <GlobalSearch />
       </div>
 
       <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" className="relative">
-          <Bell className="h-5 w-5" />
-          {notificationCount > 0 && (
-            <Badge className="absolute -top-1 -right-1 h-5 min-w-5 w-auto px-1 p-0 flex items-center justify-center text-[10px] leading-none bg-primary">
-              {notificationCount}
-            </Badge>
-          )}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative"
+              aria-label={`Notifications${unread.length ? ` (${unread.length} unread)` : ""}`}
+            >
+              <Bell className="h-5 w-5" />
+              {unread.length > 0 && (
+                <Badge className="absolute -top-1 -right-1 h-5 min-w-5 w-auto px-1 p-0 flex items-center justify-center text-[10px] leading-none bg-primary">
+                  {unread.length > 99 ? "99+" : unread.length}
+                </Badge>
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+           <DropdownMenuContent align="end" className="w-80">
+            <div className="flex items-center justify-between px-2 py-1.5">
+              <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
+              {unread.length > 0 && (
+                <button
+                  type="button"
+                  className="text-xs text-primary hover:underline"
+                  onClick={() => void handleMarkAllRead()}
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
+            <DropdownMenuSeparator />
+            {recent.length === 0 ? (
+              <div className="px-2 py-3 text-sm text-muted-foreground">
+                No notifications yet
+              </div>
+            ) : (
+              recent.map((n) => (
+                <DropdownMenuItem
+                  key={n.id}
+                  className="flex flex-col items-start gap-0.5"
+                  onClick={() => void handleNotificationClick(n)}
+                >
+                  <span className="text-sm font-medium">
+                    {isNotificationRead(n) ? n.title : `• ${n.title}`}
+                  </span>
+                  <span className="text-xs text-muted-foreground line-clamp-2">
+                    {getNotificationMessage(n)}
+                  </span>
+                </DropdownMenuItem>
+              ))
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => router.push("/notifications")}>
+              View all notifications
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

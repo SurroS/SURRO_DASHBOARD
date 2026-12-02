@@ -52,10 +52,13 @@ describe("Manual Endpoint Test: listUsers", () => {
       console.log("Meta:", result.meta);
     } catch (error: unknown) {
       console.log("❌ FAILED: API call threw an error");
-      if (error?.status) {
+      if (error && typeof error === "object" && "status" in error) {
         console.log("HTTP Status:", error.status);
       }
-      console.log("Error details:", error.message || error);
+      console.log(
+        "Error details:",
+        error instanceof Error ? error.message : error
+      );
 
       // If it's a 401, it means the endpoint IS reachable but we need a real token
       if (

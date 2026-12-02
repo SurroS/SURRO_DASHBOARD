@@ -1,4 +1,4 @@
-import { rest } from "msw";
+import { http, HttpResponse } from "msw";
 import { describe, it, expect } from "vitest";
 import { mswServer } from "../setup/msw-server";
 import {
@@ -13,10 +13,8 @@ const USERS_ENDPOINT =
 describe("userService", () => {
   it("fetches admin users and maps them to local format", async () => {
     mswServer.use(
-      rest.get(USERS_ENDPOINT, (_req, res, ctx) =>
-        res(
-          ctx.status(200),
-          ctx.json({
+      http.get(USERS_ENDPOINT, () =>
+        HttpResponse.json({
             data: [
               {
                 id: "user_1",
@@ -30,7 +28,6 @@ describe("userService", () => {
             ],
             meta: { total: 1 },
           })
-        )
       )
     );
 
@@ -48,13 +45,10 @@ describe("userService", () => {
 
   it("throws ApiError when API payload is invalid", async () => {
     mswServer.use(
-      rest.get(USERS_ENDPOINT, (_req, res, ctx) =>
-        res(
-          ctx.status(200),
-          ctx.json({
+      http.get(USERS_ENDPOINT, () =>
+        HttpResponse.json({
             data: [{ name: "Missing id" }],
           })
-        )
       )
     );
 

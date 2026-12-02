@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 // import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import AuthWrapper from "@/components/AuthWrapper";
+import { Toaster } from "@/components/ui/toaster";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { UserDataHydrator } from "@/components/providers/UserDataHydrator";
 
@@ -38,6 +39,7 @@ export default function RootLayout({
             {children}
           </AuthWrapper>
         </QueryProvider>
+        <Toaster />
       </body>
     </html>
   );

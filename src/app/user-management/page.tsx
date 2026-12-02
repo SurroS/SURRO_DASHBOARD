@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MoreHorizontal, Loader2, AlertCircle } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Search, Loader2, AlertCircle } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
@@ -33,15 +34,17 @@ import {
 import ProtectedRoute from "@/components/ProtectedRoute";
 import RouteGuard from "@/components/RouteGuard";
 import MainLayout from "@/layouts/MainLayout";
-import { useAdminUsers, useUserActions } from "@/hooks/useAdminUsers";
-import { useToast } from "@/components/ui/use-toast";
+import { useAdminUsers } from "@/hooks/useAdminUsers";
 import type { User } from "@/lib/api/types";
+import { getRoleLabel, getUserName, getUserUsername } from "@/lib/userDisplay";
 
 const roleTabs = [
+  { value: "all", label: "All Users", apiRole: "" },
   { value: "surrogate", label: "Surrogate", apiRole: "SURROGATE" },
   { value: "parents", label: "Parents", apiRole: "INTENDED_PARENT" },
-  { value: "clinics", label: "Clinics", apiRole: "" },
+  { value: "clinics", label: "Clinics", apiRole: "CLINIC" },
   { value: "agents", label: "Agents", apiRole: "AGENT" },
+  { value: "lawyers", label: "Lawyers", apiRole: "LAWYER" },
 ];
 
 const getStatusBadgeClass = (user: User) => {
@@ -56,19 +59,6 @@ const getStatusLabel = (user: User) => {
   return "Inactive";
 };
 
-const getUserName = (user: User) => {
-  if (user.surrogateProfile?.firstName) {
-    return `${user.surrogateProfile.firstName} ${user.surrogateProfile.lastName || ""}`.trim();
-  }
-  if (user.intendedParentProfile?.fullName) {
-    return user.intendedParentProfile.fullName;
-  }
-  if (user.agentProfile?.fullName) {
-    return user.agentProfile.fullName;
-  }
-  return user.email?.split("@")[0] || "Unknown";
-};
-
 const UserTable = ({
   users,
   loading,
@@ -77,9 +67,7 @@ const UserTable = ({
   onToggleSelect,
   onToggleAll,
   allSelected,
-  onApprove,
-  onReject,
-  onDelete,
+  onOpenUser,
 }: {
   users: User[];
   loading: boolean;
@@ -88,9 +76,7 @@ const UserTable = ({
   onToggleSelect: (id: string) => void;
   onToggleAll: () => void;
   allSelected: boolean;
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
-  onDelete: (id: string) => void;
+  onOpenUser: (id: string) => void;
 }) => (
   <Card>
     <CardContent className="p-0">
@@ -123,27 +109,45 @@ const UserTable = ({
               <TableHead>Role</TableHead>
               <TableHead>KYC</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-12"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {users.map((user) => (
-              <TableRow key={user.id}>
-                <TableCell>
+            {users.map((user) => {
+              const username = getUserUsername(user);
+              return (
+              <TableRow
+                key={user.id}
+                className="cursor-pointer hover:bg-muted/50"
+                tabIndex={0}
+                onClick={() => onOpenUser(user.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onOpenUser(user.id);
+                  }
+                }}
+              >
+                <TableCell onClick={(event) => event.stopPropagation()}>
                   <Checkbox
                     checked={selectedIds.has(user.id)}
                     onCheckedChange={() => onToggleSelect(user.id)}
+                    aria-label={`Select ${getUserName(user)}`}
                   />
                 </TableCell>
                 <TableCell className="font-medium">
-                  {getUserName(user)}
+                  <div>{getUserName(user)}</div>
+                  {username && (
+                    <div className="text-xs font-normal text-muted-foreground">
+                      @{username}
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell>
-                  <span className="text-primary hover:underline cursor-pointer">
+                  <span className="text-primary">
                     {user.email || "N/A"}
                   </span>
                 </TableCell>
-                <TableCell>{user.role.replace("_", " ")}</TableCell>
+                <TableCell>{getRoleLabel(user.role)}</TableCell>
                 <TableCell>
                   <Badge
                     variant="secondary"
@@ -166,35 +170,9 @@ const UserTable = ({
                     {getStatusLabel(user)}
                   </Badge>
                 </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-1">
-                    {!user.isApproved && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 w-8 p-0 text-green-600 hover:text-green-700"
-                          onClick={() => onApprove(user.id)}
-                        >
-                          ✓
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 w-8 p-0 text-red-600 hover:text-red-700"
-                          onClick={() => onReject(user.id)}
-                        >
-                          ✕
-                        </Button>
-                      </>
-                    )}
-                    <Button variant="ghost" size="icon">
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       )}
@@ -203,27 +181,71 @@ const UserTable = ({
 );
 
 function UserManagementContent() {
-  const [activeTab, setActiveTab] = useState("surrogate");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const roleParam = searchParams.get("role");
+  const queryParam = (searchParams.get("q") ?? "").trim();
+  const initialTab =
+    roleTabs.find(
+      (tab) =>
+        tab.value === roleParam ||
+        tab.apiRole.toLowerCase() === roleParam?.toLowerCase()
+    )?.value ?? "surrogate";
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const { toast } = useToast();
+  const [searchInput, setSearchInput] = useState(queryParam);
+  const [search, setSearch] = useState(queryParam);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Keep the local search box in sync when a search URL is opened.
+  useEffect(() => {
+    setSearchInput(queryParam);
+    setSearch(queryParam);
+  }, [queryParam]);
+
+  // Debounce typing so we issue one server search per pause, not per key.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+      setSelectedIds(new Set());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   const currentTab = roleTabs.find((t) => t.value === activeTab);
   const apiRole = currentTab?.apiRole || "";
 
-  const { users, total, totalPages, loading, error, refetch } = useAdminUsers({
+  const { users, total, totalPages, loading, error } = useAdminUsers({
     page,
     limit,
     role: apiRole || undefined,
+    search: search || undefined,
   });
-
-  const { approveUser, rejectUser, deleteUser } = useUserActions();
 
   useEffect(() => {
     setPage(1);
     setSelectedIds(new Set());
   }, [activeTab]);
+
+  // F22: prune selections that are no longer visible (deleted elsewhere,
+  // filtered out, or paged away) so bulk/selection state can't go stale.
+  useEffect(() => {
+    if (selectedIds.size === 0) return;
+    const visible = new Set(users.map((u) => u.id));
+    let changed = false;
+    const next = new Set<string>();
+    selectedIds.forEach((id) => {
+      if (visible.has(id)) next.add(id);
+      else changed = true;
+    });
+    if (changed) setSelectedIds(next);
+  }, [users, selectedIds]);
 
   const handleToggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -245,38 +267,33 @@ function UserManagementContent() {
     }
   }, [selectedIds.size, users]);
 
-  const handleApprove = async (id: string) => {
-    const success = await approveUser(id);
-    if (success) {
-      toast({ title: "User Approved", description: "User has been approved" });
-      refetch();
-    }
-  };
-
-  const handleReject = async (id: string) => {
-    const success = await rejectUser(id);
-    if (success) {
-      toast({ title: "User Rejected", description: "User has been rejected" });
-      refetch();
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    const success = await deleteUser(id);
-    if (success) {
-      toast({ title: "User Deleted", description: "User has been deleted" });
-      refetch();
-    }
-  };
+  const handleOpenUser = useCallback(
+    (id: string) => router.push(`/user-management/${id}`),
+    [router]
+  );
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold mb-1">User Management</h1>
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold mb-1">User Management</h1>
+          <p className="text-sm text-muted-foreground">
+            Click any user row to open their full profile and collected data.
+          </p>
+        </div>
+        <div className="relative w-full max-w-sm">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Search by name, username or email..."
+            className="pl-10"
+          />
+        </div>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid w-fit grid-cols-4 bg-transparent p-0 h-auto gap-6">
+        <TabsList className="grid w-fit grid-cols-6 bg-transparent p-0 h-auto gap-6">
           {roleTabs.map((tab) => (
             <TabsTrigger
               key={tab.value}
@@ -290,32 +307,20 @@ function UserManagementContent() {
 
         {roleTabs.map((tab) => (
           <TabsContent key={tab.value} value={tab.value} className="mt-6">
-            {tab.value === "clinics" ? (
-              <Card>
-                <CardContent className="p-12">
-                  <div className="text-center text-muted-foreground">
-                    Clinic management coming soon
-                  </div>
-                </CardContent>
-              </Card>
-            ) : (
-              <UserTable
-                users={users}
-                loading={loading}
-                error={error}
-                selectedIds={selectedIds}
-                onToggleSelect={handleToggleSelect}
-                onToggleAll={handleToggleAll}
-                allSelected={users.length > 0 && selectedIds.size === users.length}
-                onApprove={handleApprove}
-                onReject={handleReject}
-                onDelete={handleDelete}
-              />
-            )}
+            <UserTable
+              users={users}
+              loading={loading}
+              error={error}
+              selectedIds={selectedIds}
+              onToggleSelect={handleToggleSelect}
+              onToggleAll={handleToggleAll}
+              allSelected={users.length > 0 && selectedIds.size === users.length}
+              onOpenUser={handleOpenUser}
+            />
           </TabsContent>
         ))}
 
-        {activeTab !== "clinics" && (
+        {(
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span>Showing</span>
@@ -393,7 +398,9 @@ export default function UserManagementPage() {
     <ProtectedRoute>
       <RouteGuard>
         <MainLayout>
-          <UserManagementContent />
+          <Suspense fallback={<div className="p-6 text-muted-foreground">Loading users...</div>}>
+            <UserManagementContent />
+          </Suspense>
         </MainLayout>
       </RouteGuard>
     </ProtectedRoute>
