@@ -5,7 +5,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -33,7 +32,7 @@ const EMPTY: ResourcePayload = {
   author: "",
   category: "General",
   type: "article",
-  sourceUrl: "",
+      sourceUrl: "",
   thumbnail: "",
   categoryColor: "#E8F0FE",
   isPublished: true,
@@ -58,6 +57,8 @@ export default function ResourcesPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Resource | null>(null);
   const [form, setForm] = useState<ResourcePayload>(EMPTY);
+  const [resourceFile, setResourceFile] = useState<File | null>(null);
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Resource | null>(null);
@@ -89,6 +90,8 @@ export default function ResourcesPage() {
   const openCreate = () => {
     setEditing(null);
     setForm(EMPTY);
+    setResourceFile(null);
+    setThumbnailFile(null);
     setFormError(null);
     setDialogOpen(true);
   };
@@ -105,6 +108,8 @@ export default function ResourcesPage() {
       categoryColor: resource.categoryColor ?? "#E8F0FE",
       isPublished: resource.isPublished,
     });
+    setResourceFile(null);
+    setThumbnailFile(null);
     setFormError(null);
     setDialogOpen(true);
   };
@@ -118,8 +123,30 @@ export default function ResourcesPage() {
       setFormError("Title, author and category are required.");
       return;
     }
-    const sourceUrl = form.sourceUrl?.trim();
-    if (sourceUrl) {
+    let sourceUrl = form.sourceUrl?.trim() ?? "";
+    let thumbnail = form.thumbnail?.trim() ?? "";
+    let uploadedResource = false;
+    let uploadedThumbnail = false;
+    if (resourceFile || thumbnailFile) {
+      try {
+        const uploaded = await resourceService.upload(
+          resourceFile ?? undefined,
+          thumbnailFile ?? undefined,
+        );
+        sourceUrl = uploaded.sourceUrl ?? sourceUrl;
+        thumbnail = uploaded.thumbnailPath ?? uploaded.thumbnail ?? thumbnail;
+        uploadedResource = Boolean(uploaded.sourceUrl);
+        uploadedThumbnail = Boolean(uploaded.thumbnailPath);
+      } catch (err: unknown) {
+        setFormError(errorMessage(err, "Could not upload the resource file."));
+        return;
+      }
+    }
+    if (!sourceUrl) {
+      setFormError("A source URL is required for every resource.");
+      return;
+    }
+    if (sourceUrl && !uploadedResource) {
       try {
         const url = new URL(sourceUrl);
         if (!["http:", "https:"].includes(url.protocol)) throw new Error("bad protocol");
@@ -128,8 +155,7 @@ export default function ResourcesPage() {
         return;
       }
     }
-    const thumbnail = form.thumbnail?.trim();
-    if (thumbnail) {
+    if (thumbnail && !uploadedThumbnail) {
       try {
         const url = new URL(thumbnail);
         if (!["http:", "https:"].includes(url.protocol)) throw new Error("bad protocol");
@@ -144,7 +170,7 @@ export default function ResourcesPage() {
       title,
       author,
       category,
-      sourceUrl: sourceUrl || undefined,
+      sourceUrl,
       thumbnail: thumbnail || undefined,
     };
 
@@ -218,7 +244,9 @@ export default function ResourcesPage() {
   const published = resources.filter((r) => r.isPublished).length;
 
   return (
-    <div className="space-y-6">
+    <ProtectedRoute>
+      <MainLayout>
+        <div className="space-y-6 p-6 lg:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold mb-1">Resources</h1>
@@ -389,13 +417,30 @@ export default function ResourcesPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="resource-source">Source link *</Label>
-              <Input
-                id="resource-source"
+               <Label htmlFor="resource-source">Source link *</Label>
+               <Input
+                 id="resource-source"
                 placeholder="https://storage.googleapis.com/bucket/file.pdf"
                 value={form.sourceUrl}
-                onChange={(e) => setForm({ ...form, sourceUrl: e.target.value })}
-              />
+                 onChange={(e) => setForm({ ...form, sourceUrl: e.target.value })}
+               />
+               <Input
+                 type="file"
+                 accept={
+                   form.type === "video"
+                     ? "video/mp4,video/webm,video/quicktime"
+                     : "application/pdf,image/jpeg,image/png,image/webp"
+                 }
+                 onChange={(e) => {
+                   setResourceFile(e.target.files?.[0] ?? null);
+                   if (e.target.files?.[0]) setForm({ ...form, sourceUrl: "" });
+                 }}
+               />
+               {resourceFile && (
+                 <p className="text-xs text-muted-foreground">
+                   Selected file: {resourceFile.name}
+                 </p>
+               )}
               <p className="text-xs text-muted-foreground">
                 Google Cloud Storage object URL, YouTube watch/share link, or article URL.
               </p>
@@ -403,12 +448,25 @@ export default function ResourcesPage() {
 
             <div className="space-y-2">
               <Label htmlFor="resource-thumbnail">Thumbnail image URL</Label>
-              <Input
-                id="resource-thumbnail"
+               <Input
+                 id="resource-thumbnail"
                 placeholder="https://storage.googleapis.com/bucket/cover.png"
                 value={form.thumbnail}
-                onChange={(e) => setForm({ ...form, thumbnail: e.target.value })}
-              />
+                 onChange={(e) => setForm({ ...form, thumbnail: e.target.value })}
+               />
+               <Input
+                 type="file"
+                 accept="image/jpeg,image/png,image/webp"
+                 onChange={(e) => {
+                   setThumbnailFile(e.target.files?.[0] ?? null);
+                   if (e.target.files?.[0]) setForm({ ...form, thumbnail: "" });
+                 }}
+               />
+               {thumbnailFile && (
+                 <p className="text-xs text-muted-foreground">
+                   Selected thumbnail: {thumbnailFile.name}
+                 </p>
+               )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -464,6 +522,8 @@ export default function ResourcesPage() {
           </DialogContent>
         </Dialog>
       )}
-    </div>
+        </div>
+      </MainLayout>
+    </ProtectedRoute>
   );
 }

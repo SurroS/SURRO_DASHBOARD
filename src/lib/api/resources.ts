@@ -22,10 +22,19 @@ export interface ResourcePayload {
   author: string;
   category: string;
   type: ResourceType;
-  sourceUrl?: string;
+  sourceUrl: string;
   thumbnail?: string;
   categoryColor?: string;
   isPublished: boolean;
+}
+
+export interface ResourceUploadResult {
+  sourceUrl?: string;
+  sourceSignedUrl?: string | null;
+  thumbnail?: string;
+  thumbnailPath?: string;
+  fileName?: string;
+  mimeType?: string;
 }
 
 export const resourceService = {
@@ -43,6 +52,17 @@ export const resourceService = {
 
   create: (data: ResourcePayload) =>
     apiClient.post<Resource>("/admin/resources", data).then((r) => r.data),
+
+  upload: (file?: File, thumbnail?: File) => {
+    const formData = new FormData();
+    if (file) formData.append("file", file);
+    if (thumbnail) formData.append("thumbnail", thumbnail);
+    return apiClient
+      .post<ResourceUploadResult>("/admin/resources/upload", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      })
+      .then((r) => r.data);
+  },
 
   update: (id: string, data: Partial<ResourcePayload>) =>
     apiClient
