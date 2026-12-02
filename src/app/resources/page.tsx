@@ -442,7 +442,7 @@ export default function ResourcesPage() {
               <DialogTitle>Delete resource</DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
-              "{deleteTarget.title}" will be removed from the app. This cannot be undone.
+              &quot;{deleteTarget.title}&quot; will be removed from the app. This cannot be undone.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button
